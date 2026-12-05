@@ -92,26 +92,26 @@ public final class YearReview {
             /* ---- chrome */
             #menu,#navbox{display:none!important}
             .bar{position:fixed;left:0;right:0;top:var(--site-h,44px);z-index:5;padding:12px clamp(16px,3vw,32px) 22px;
-              background:linear-gradient(rgba(10,18,32,.55),rgba(10,18,32,0));pointer-events:none}
+              background:linear-gradient(rgba(var(--night-rgb),.55),rgba(var(--night-rgb),0));pointer-events:none}
             .bar>*{pointer-events:auto}
             .segs{display:flex;gap:4px}
-            .seg{flex:1;height:4px;border-radius:2px;background:rgba(238,241,247,.22);overflow:hidden;cursor:pointer;padding:0;border:0}
+            .seg{flex:1;height:4px;border-radius:2px;background:rgba(var(--moon-rgb),.22);overflow:hidden;cursor:pointer;padding:0;border:0}
             .seg i{display:block;height:100%;width:0;background:var(--moon);border-radius:2px}
             .seg.done i{width:100%}
-            .seg.now{background:rgba(238,241,247,.38)}
+            .seg.now{background:rgba(var(--moon-rgb),.38)}
             .row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px}
             .row .left,.row .right{display:flex;align-items:center;gap:14px}
             .row .left{position:relative;min-width:0}
             .row .right{flex:none}
-            select,button{font:inherit;font-size:15px;color:var(--moon);background:rgba(15,26,46,.7);border:1px solid rgba(238,241,247,.2);
+            select,button{font:inherit;font-size:15px;color:var(--moon);background:rgba(var(--deep-rgb),.7);border:1px solid rgba(var(--moon-rgb),.2);
               border-radius:999px;padding:6px 14px;cursor:pointer}
             select{padding-right:10px}
-            button:hover,select:hover{border-color:rgba(238,241,247,.5)}
+            button:hover,select:hover{border-color:rgba(var(--moon-rgb),.5)}
             #play{min-width:6.5em}
             .close{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:50%;
-              color:var(--moon);text-decoration:none;font-size:24px;line-height:1;background:rgba(15,26,46,.7);border:1px solid rgba(238,241,247,.2)}
+              color:var(--moon);text-decoration:none;font-size:24px;line-height:1;background:rgba(var(--deep-rgb),.7);border:1px solid rgba(var(--moon-rgb),.2)}
             /* the site menu, inline on wide screens, behind "Menu" on narrower ones */
-            .bar .site-nav{color:var(--moon);font-size:13px;flex-wrap:nowrap;gap:10px;--site-active-bg:rgba(238,241,247,.16)}
+            .bar .site-nav{color:var(--moon);font-size:13px;flex-wrap:nowrap;gap:10px;--site-active-bg:rgba(var(--moon-rgb),.16)}
             .bar .site-pages{flex-wrap:nowrap}
             .bar .site-nav a{padding:5px 8px}
             .bar .site-seg a{padding:3px 8px}
@@ -120,13 +120,13 @@ public final class YearReview {
             @media (max-width:1359px){
               #menu{display:inline-flex}
               #navbox{display:none;position:absolute;top:calc(100% + 8px);left:0;z-index:7;min-width:250px;max-width:calc(100vw - 32px);
-                max-height:calc(100vh - 90px);overflow:auto;padding:10px;border-radius:16px;background:rgba(15,26,46,.97);
-                border:1px solid rgba(238,241,247,.18);box-shadow:0 18px 50px rgba(0,0,0,.5)}
+                max-height:calc(100vh - 90px);overflow:auto;padding:10px;border-radius:16px;background:rgba(var(--deep-rgb),.97);
+                border:1px solid rgba(var(--moon-rgb),.18);box-shadow:0 18px 50px rgba(0,0,0,.5)}
               #navbox.open{display:block}
               #navbox .site-nav{flex-direction:column;align-items:stretch;gap:10px;font-size:15px}
               #navbox .site-pages{flex-direction:column;align-items:stretch;overflow:visible;max-width:none}
               #navbox .site-pages a{padding:8px 12px}
-              #navbox .site-switch{justify-content:space-between;gap:8px;padding:10px 4px 2px;border-top:1px solid rgba(238,241,247,.14)}
+              #navbox .site-switch{justify-content:space-between;gap:8px;padding:10px 4px 2px;border-top:1px solid rgba(var(--moon-rgb),.14)}
               #navbox .site-seg a{padding:5px 12px}
             }
             .foot{position:fixed;left:50%;bottom:max(18px,env(safe-area-inset-bottom));transform:translateX(-50%);z-index:5;
@@ -134,7 +134,7 @@ public final class YearReview {
             .foot button{width:44px;height:44px;padding:0;font-size:20px;line-height:1}
             #count{min-width:5ch;text-align:center;font-variant-numeric:tabular-nums}
             .paused{position:fixed;top:calc(76px + var(--site-h,44px));left:50%;transform:translateX(-50%);z-index:6;display:none;align-items:center;gap:8px;
-              padding:5px 13px;border-radius:999px;background:rgba(10,18,32,.78);border:1px solid rgba(238,241,247,.22);color:var(--moon);
+              padding:5px 13px;border-radius:999px;background:rgba(var(--night-rgb),.78);border:1px solid rgba(var(--moon-rgb),.22);color:var(--moon);
               font-size:13px;pointer-events:none}
             .paused i{display:inline-flex;gap:3px}
             .paused i::before,.paused i::after{content:'';width:3px;height:11px;border-radius:1px;background:currentColor}
@@ -168,7 +168,7 @@ public final class YearReview {
             .rows .name{color:var(--moon);font-size:clamp(17px,1.5vw,21px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
             .rows .val{font:700 clamp(26px,2.4vw,34px)/1 var(--display);color:var(--moon);font-variant-numeric:tabular-nums}
             .rows .sub{grid-column:2/4;font-size:14px;color:var(--fog);margin-top:-2px}
-            .rows .meter{grid-column:2/4;height:6px;border-radius:3px;background:rgba(238,241,247,.1);overflow:hidden}
+            .rows .meter{grid-column:2/4;height:6px;border-radius:3px;background:rgba(var(--moon-rgb),.1);overflow:hidden}
             .rows .meter i{display:block;height:100%;border-radius:3px}
             /* the top ten places: denser rows */
             .rows.top{gap:9px;counter-reset:top}
@@ -180,13 +180,13 @@ public final class YearReview {
             .rows.top .meter i{opacity:.9}
             @media (min-width:821px) and (max-height:760px){.rows.top{grid-template-columns:1fr 1fr;column-gap:36px}}
             .chips{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:10px}
-            .chips li{display:flex;align-items:center;gap:8px;padding:8px 14px;border-radius:999px;background:rgba(10,18,32,.45);
-              border:1px solid rgba(238,241,247,.14);color:var(--moon);font-size:16px}
+            .chips li{display:flex;align-items:center;gap:8px;padding:8px 14px;border-radius:999px;background:rgba(var(--night-rgb),.45);
+              border:1px solid rgba(var(--moon-rgb),.14);color:var(--moon);font-size:16px}
             .chips li i{width:9px;height:9px;border-radius:50%;flex:none}
             .chips li small{color:var(--dim);font-size:13px}
             .chips li.more{color:var(--fog);background:none}
             .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:18px}
-            .tiles div{border-top:1px solid rgba(238,241,247,.2);padding-top:12px}
+            .tiles div{border-top:1px solid rgba(var(--moon-rgb),.2);padding-top:12px}
             .tiles dt{font-size:15px;color:var(--fog)}
             .tiles dd{margin:2px 0 0;font:800 clamp(44px,4.4vw,64px)/1 var(--display);color:var(--moon)}
             .recap{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
@@ -194,21 +194,21 @@ public final class YearReview {
             .recap dd.w{font-size:clamp(24px,2.2vw,32px)}
             .tiles dd small{display:block;font:400 14px/1.4 var(--text);color:var(--fog);margin-top:6px}
             .frame{position:relative;width:100%;aspect-ratio:4/3;max-height:58vh;border-radius:18px;overflow:hidden;
-              background:rgba(10,18,32,.5);border:1px solid rgba(238,241,247,.1)}
+              background:rgba(var(--night-rgb),.5);border:1px solid rgba(var(--moon-rgb),.1)}
             .frame canvas{position:absolute;inset:0;width:100%;height:100%}
             .emoji{font-size:clamp(120px,18vw,260px);line-height:1;text-align:center}
             .second{font:800 clamp(64px,7vw,112px)/.9 var(--display);color:var(--moon);margin:0 0 4px}
             .second+p{margin:0 0 24px;color:var(--fog)}
             .acts{display:flex;flex-wrap:wrap;gap:12px;margin-top:30px}
-            .acts button,.acts a{font-size:17px;padding:11px 20px;border-radius:999px;text-decoration:none;border:1px solid rgba(238,241,247,.3);
-              background:rgba(10,18,32,.4);color:var(--moon);cursor:pointer}
+            .acts button,.acts a{font-size:17px;padding:11px 20px;border-radius:999px;text-decoration:none;border:1px solid rgba(var(--moon-rgb),.3);
+              background:rgba(var(--night-rgb),.4);color:var(--moon);cursor:pointer}
             .acts .main{background:var(--moon);color:var(--night);border-color:var(--moon);font-weight:700}
             /* the map card: the routes fill the card, the words sit on top */
             .card.full .inner{display:block;position:static}
             .card.full canvas.bg{position:absolute;inset:0;width:100%;height:100%}
             .card.full .words{position:absolute;left:clamp(20px,6vw,96px);bottom:96px;max-width:min(560px,calc(100% - 40px));z-index:1}
             .card.full .words::before{content:'';position:absolute;z-index:-1;inset:-120px -200px -60px -140px;pointer-events:none;
-              background:radial-gradient(closest-side,rgba(10,18,32,.9),rgba(10,18,32,.55) 55%,rgba(10,18,32,0))}
+              background:radial-gradient(closest-side,rgba(var(--night-rgb),.9),rgba(var(--night-rgb),.55) 55%,rgba(var(--night-rgb),0))}
             /* entrances */
             .card.on .words>*{animation:rise .7s cubic-bezier(.2,.7,.2,1) both}
             .card.on .words>:nth-child(2){animation-delay:.08s}
@@ -385,8 +385,8 @@ public final class YearReview {
                 +(num?'<span class="num" data-n="'+big+'" data-d="'+(o.dec||0)+'">'+fmtN(big,o.dec||0)+'</span>':esc(big))
                 +(unit?'<span class="unit">'+unit+'</span>':'')+'</p>'+(say?'<p class="say">'+say+'</p>':'')+(o.extra||'')+'</div>'}
             function bg(c){var col=COLOR[c]||COLOR.other;
-              return 'radial-gradient(110% 80% at 88% 0%,'+rgba(col,.42)+',rgba(10,18,32,0) 62%),radial-gradient(90% 70% at 0% 100%,'+rgba(col,.2)
-                +',rgba(10,18,32,0) 70%),'+mix(col,'#0a1220',.84)}
+              return 'radial-gradient(110% 80% at 88% 0%,'+rgba(col,.42)+',rgba('+TC.nightRgb+',0) 62%),radial-gradient(90% 70% at 0% 100%,'+rgba(col,.2)
+                +',rgba('+TC.nightRgb+',0) 70%),'+mix(col,''+TC.night+'',.84)}
             function dominant(list,f){var s={};list.forEach(function(a){s[a.c]=(s[a.c]||0)+f(a)});var best='other';
               Object.keys(s).forEach(function(c){if(!(best in s)||s[c]>s[best])best=c});return best}
             var CITIES=[[173,'Amsterdam'],[264,T('Paris','Parijs')],[320,T('London','Londen')],[651,T('Berlin','Berlijn')],[1063,'Barcelona'],[1171,'Rome'],
@@ -411,7 +411,7 @@ public final class YearReview {
                 for(var i=0;i<nLen;i++){var p=per[iso(n0+i)],x=i*3+1.5;
                   if(p){var c=dominant(p.list,function(a){return a.secs+1}),h=p.km>0?12+Math.sqrt(p.km/max)*(H-40):12;
                     s+='<line x1="'+x+'" x2="'+x+'" y1="'+(H-20)+'" y2="'+(H-20-h).toFixed(1)+'" stroke="'+COLOR[c]+'" stroke-width="2.2" stroke-linecap="round"/>'}
-                  else if(n0+i<=nEnd)s+='<circle cx="'+x+'" cy="'+(H-21)+'" r="1" fill="rgba(238,241,247,.25)"/>'}
+                  else if(n0+i<=nEnd)s+='<circle cx="'+x+'" cy="'+(H-21)+'" r="1" fill="rgba('+TC.moonRgb+',.25)"/>'}
                 for(var m=0;m<12;m++){var x0=(Date.UTC(Y,m,1)/864e5-n0)*3;s+='<text class="tick" x="'+x0+'" y="'+H+'">'+MONTHS[m].charAt(0).toUpperCase()+'</text>'}
                 cards.push({c:top,label:T('The year ','Het jaar ')+Y,html:words(T(esc(WHO)+'’s year in review','Het jaaroverzicht van '+esc(WHO)),String(Y),'',
                   T('A look back at '+Y+so+': <b>'+many(acts.length,'activity')+'</b> on '+many(nDays,'day')+'. Press Play to let it run, or tap and use the arrows to go at your own pace.',
@@ -427,7 +427,7 @@ public final class YearReview {
                        ' Dat is <b>'+Math.abs(p)+'% '+(p>0?'meer':'minder')+'</b> kilometer dan '+when+(p>15?'. Goed bezig!':'.'))}
                 var city=null;CITIES.forEach(function(c){if(km>=c[0])city=c});
                 if(city)say+=T(' Laid end to end, that’s further than Brussels to '+city[1]+'.',' Achter elkaar gelegd is dat verder dan van Brussel naar '+city[1]+'.');
-                var s='',W=560,rows=[[String(Y)+so,km,secs,COLOR[top]]];if(pkm>0)rows.push([String(Y-1)+(partial?T(' same days',' zelfde dagen'):''),pkm,psecs,'rgba(238,241,247,.35)']);
+                var s='',W=560,rows=[[String(Y)+so,km,secs,COLOR[top]]];if(pkm>0)rows.push([String(Y-1)+(partial?T(' same days',' zelfde dagen'):''),pkm,psecs,'rgba('+TC.moonRgb+',.35)']);
                 var mk=Math.max.apply(null,rows.map(function(r){return r[1]})),mh=Math.max.apply(null,rows.map(function(r){return r[2]}));
                 rows.forEach(function(r,i){var y=i*120;
                   s+='<text class="tick" x="0" y="'+(y+14)+'">'+r[0]+'</text>';
@@ -526,12 +526,12 @@ public final class YearReview {
                 var say=T('That was ','Dat was ')+(early.name?q(early.name):SPORT[early.c])+T(', on ',', op ')+WEEKDAYS[wdOf(early.n)]+' '+fmtDate(early.date)
                   +(eh<7?T('. While most people were still asleep.','. Terwijl de meeste mensen nog sliepen.'):'.');
                 var s='',W=600,X=function(h){return 10+(h-3)/24*(W-20)};
-                s+='<line x1="10" x2="'+(W-10)+'" y1="70" y2="70" stroke="rgba(238,241,247,.25)"/>';
+                s+='<line x1="10" x2="'+(W-10)+'" y1="70" y2="70" stroke="rgba('+TC.moonRgb+',.25)"/>';
                 [3,6,9,12,15,18,21,24,27].forEach(function(h){s+='<text class="tick" x="'+X(h)+'" y="128" text-anchor="middle">'+hm(h)+'</text>'
-                  +'<line x1="'+X(h)+'" x2="'+X(h)+'" y1="64" y2="76" stroke="rgba(238,241,247,.25)"/>'});
+                  +'<line x1="'+X(h)+'" x2="'+X(h)+'" y1="64" y2="76" stroke="rgba('+TC.moonRgb+',.25)"/>'});
                 ok.forEach(function(a,i){var h=a.h<3?a.h+24:a.h;s+='<circle cx="'+X(h).toFixed(1)+'" cy="'+(52-(i*37%30))+'" r="2.6" fill="'+COLOR[a.c]+'" opacity=".6"/>'});
-                s+='<rect x="'+X(eh).toFixed(1)+'" y="66" width="'+(X(Math.min(27,lf))-X(eh)).toFixed(1)+'" height="8" rx="4" fill="rgba(238,241,247,.18)"/>';
-                s+='<circle cx="'+X(eh).toFixed(1)+'" cy="70" r="9" fill="#eef1f7"/><circle cx="'+X(Math.min(27,lf)).toFixed(1)+'" cy="70" r="9" fill="#eef1f7"/>';
+                s+='<rect x="'+X(eh).toFixed(1)+'" y="66" width="'+(X(Math.min(27,lf))-X(eh)).toFixed(1)+'" height="8" rx="4" fill="rgba('+TC.moonRgb+',.18)"/>';
+                s+='<circle cx="'+X(eh).toFixed(1)+'" cy="70" r="9" fill="'+TC.moon+'"/><circle cx="'+X(Math.min(27,lf)).toFixed(1)+'" cy="70" r="9" fill="'+TC.moon+'"/>';
                 s+='<text class="tick" x="'+X(eh).toFixed(1)+'" y="100" text-anchor="middle">'+T('first out','eerste vertrek')+'</text><text class="tick" x="'
                   +X(Math.min(27,lf)).toFixed(1)+'" y="100" text-anchor="middle">'+T('last home','laatst thuis')+'</text>';
                 cards.push({c:'run',label:T('Early and late','Vroeg en laat'),html:words(T('Early bird','Vroege vogel'),hm(eh),T('your earliest start','je vroegste vertrek'),say)
@@ -550,8 +550,8 @@ public final class YearReview {
                 var mon0=n0-wdOf(n0),s='',C=15,sn0=dayNo(best.from),sn1=dayNo(best.to),per={};acts.forEach(function(a){(per[a.date]=per[a.date]||[]).push(a)});
                 for(var i=0;i<nLen;i++){var n=n0+i,col=Math.floor((n-mon0)/7),row=wdOf(n),d=iso(n),p=per[d],fill;
                   if(p){var c=dominant(p,function(a){return a.secs+1});fill=n>=sn0&&n<=sn1?COLOR[c]:rgba(COLOR[c],.38)}
-                  else fill=n<=nEnd?'rgba(238,241,247,.07)':'rgba(238,241,247,.025)';
-                  s+='<rect x="'+col*C+'" y="'+row*C+'" width="'+(C-3)+'" height="'+(C-3)+'" rx="2.5" fill="'+fill+'"'+(n>=sn0&&n<=sn1?' stroke="#eef1f7" stroke-width="1.2"':'')+'/>'}
+                  else fill=n<=nEnd?'rgba('+TC.moonRgb+',.07)':'rgba('+TC.moonRgb+',.025)';
+                  s+='<rect x="'+col*C+'" y="'+row*C+'" width="'+(C-3)+'" height="'+(C-3)+'" rx="2.5" fill="'+fill+'"'+(n>=sn0&&n<=sn1?' stroke="'+TC.moon+'" stroke-width="1.2"':'')+'/>'}
                 for(var m=0;m<12;m++){var x=Math.floor((Date.UTC(Y,m,1)/864e5-mon0)/7)*C;s+='<text class="tick" x="'+x+'" y="'+(7*C+16)+'">'+MON[m]+'</text>'}
                 var W=(Math.floor((n0+nLen-1-mon0)/7)+1)*C;
                 cards.push({c:'walk',label:T('Longest streak','Langste reeks'),fact:[T('Longest streak','Langste reeks'),many(best.len,'day')],

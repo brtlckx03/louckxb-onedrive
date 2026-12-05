@@ -325,15 +325,18 @@ public final class Heatmap {
                 + "<style>" + DescribeGarminFile.CSS + PAGE_CSS + "</style></head><body>"
                 + "<header class=\"hm\">" + Site.nav(PAGE_FILE, 0) + "<div class=\"hm-top\"><div><div class=\"eyebrow\" data-nl=\"Garmin-heatmap · " + esc(label) + "\">Garmin heatmap · " + esc(label) + "</div>"
                 + "<h1>Heatmap</h1></div></div>"
-                + "<div class=\"filters\"><span class=\"ranges\" id=\"groups\"></span></div>"
-                + "<div class=\"filters\"><label><span data-nl=\"Van\">From</span> <input id=\"dfrom\" type=\"date\" onchange=\"clearSel();changed()\"></label>"
+                + "<div class=\"filters\"><span class=\"ranges\" id=\"groups\"></span>"
+                // On a phone the other filters fold away behind this button, so the map gets the room.
+                + "<button type=\"button\" class=\"morebtn\" id=\"moreBtn\" aria-expanded=\"false\" aria-controls=\"moreF\" "
+                + "onclick=\"var f=document.getElementById('moreF'),o=f.classList.toggle('open');this.setAttribute('aria-expanded',o)\" data-nl=\"Meer filters\">More filters</button></div>"
+                + "<div class=\"filters more\" id=\"moreF\"><label><span data-nl=\"Van\">From</span> <input id=\"dfrom\" type=\"date\" onchange=\"clearSel();changed()\"></label>"
                 + "<label><span data-nl=\"tot\">to</span> <input id=\"dto\" type=\"date\" onchange=\"clearSel();changed()\"></label><span class=\"ranges\" id=\"ranges\">"
                 + "<a href=\"#\" data-range=\"all\" data-nl=\"Altijd\">All time</a><a href=\"#\" data-range=\"12\" data-nl=\"Laatste 12 maanden\">Last 12 months</a>"
                 + "<a href=\"#\" data-range=\"year\" data-nl=\"Dit jaar\">This year</a><a href=\"#\" data-range=\"lastyear\" data-nl=\"Vorig jaar\">Last year</a></span>"
                 + "<span class=\"ranges\" id=\"modes\"><a href=\"#\" data-mode=\"heat\" data-nl=\"🔥 Hitte\">🔥 Heat</a><a href=\"#\" data-mode=\"count\" data-nl=\"🎨 Aantal keer\">🎨 Times visited</a></span>"
                 + "<label id=\"alphaLabel\"><span data-nl=\"Intensiteit\">Intensity</span> <input id=\"alpha\" type=\"range\" min=\"1\" max=\"20\" value=\"6\" oninput=\"saveAndDraw()\"></label>"
                 + "<span class=\"ranges\" id=\"bases\"><a href=\"#\" data-base=\"dark\" data-nl=\"Donkere kaart\">Dark map</a><a href=\"#\" data-base=\"light\" data-nl=\"Lichte kaart\">Light map</a></span>"
-                + "<span id=\"filterStatus\"></span></div><div class=\"legend\" id=\"countLegend\" hidden></div></header>"
+                + "</div><div class=\"filters\" id=\"statusRow\"><span id=\"filterStatus\"></span></div><div class=\"legend\" id=\"countLegend\" hidden></div></header>"
                 + "<div id=\"map\"></div>"
                 + "<p class=\"hm-foot\" data-nl=\"Bijgewerkt " + updated + " uit de GPX-bestanden · klik op de kaart voor de activiteiten die daar langskwamen; "
                 + "uitgezoomd een stip per plaats (klik om in te zoomen) · activiteiten zonder GPS (binnen, zwembad) staan niet op de kaart.\">Updated " + updated
@@ -370,6 +373,15 @@ public final class Heatmap {
             .hm-pop a{display:block;padding:2px 0;text-decoration:none;color:#2563eb;white-space:nowrap}
             .hm-pop a span{color:#6b7682}
             .hm-pop b{display:block;margin-bottom:4px}
+            .morebtn{display:none;font:inherit;font-size:13px;padding:4px 12px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--fg);cursor:pointer}
+            .morebtn::after{content:" ▾"}.morebtn[aria-expanded=true]::after{content:" ▴"}
+            #statusRow:has(#filterStatus:empty){display:none}
+            @media (max-width:760px){
+              .hm-top{display:none}header.hm{padding:8px 12px 2px}#map{margin:0 8px;min-height:300px}
+              .morebtn{display:inline-block}#moreF:not(.open){display:none}
+              header.hm .filters:first-of-type{flex-wrap:nowrap}#groups{display:flex;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;min-width:0;flex:1 1 auto}#groups a{flex:none}
+              .morebtn{flex:none}
+            }
             """;
 
     private static final String PAGE_JS = """
@@ -379,6 +391,7 @@ public final class Heatmap {
             // A selection sent by the overview's "🗺 on the map" link (its filtered activities, as "date time"): only those
             // are shown, whatever the buttons say, until it is cleared (✕, or a sport or date button here).
             var SEL=null;
+            if(location.hash=='#all'){ST.sel=0;ST.selFit=0;try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}}
             if(location.hash=='#selection'){ST.sel=1;ST.selFit=1;try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}}
             if(ST.sel){try{var sl=JSON.parse(localStorage.getItem(STORE+'-selection')||'null');
               if(sl&&sl.keys)SEL={set:new Set(sl.keys),n:sl.keys.length,label:sl.label||'',t:sl.t}}catch(e){}if(!SEL)ST.sel=0;}
@@ -497,7 +510,7 @@ public final class Heatmap {
             // OpenStreetMap's own tiles (no key needed), grey so the heat stands out; inverted for the dark map.
             var OSM=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap'});
             var BASES={dark:OSM,light:OSM};
-            function setBase(){var b=ST.base=='light'?'light':'dark';
+            function setBase(){var b=(ST.base||window.THEME)=='light'?'light':'dark';
               Object.keys(BASES).forEach(function(k){if(k!=b&&map.hasLayer(BASES[k]))map.removeLayer(BASES[k])});
               if(!map.hasLayer(BASES[b]))BASES[b].addTo(map);base=b;
               document.querySelectorAll('#bases a').forEach(function(a){a.classList.toggle('on',a.dataset.base==b)});

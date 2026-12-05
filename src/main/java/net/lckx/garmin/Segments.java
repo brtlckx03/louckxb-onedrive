@@ -879,17 +879,18 @@ public final class Segments {
             button:hover{border-color:var(--dim)}
             button[aria-pressed=true]{background:var(--moon);color:var(--night);border-color:var(--moon)}
             .leaflet-tile-pane{filter:grayscale(1) invert(1) brightness(.34) contrast(1.3) sepia(.35) hue-rotate(185deg);opacity:.6}
+            :root[data-theme=light] .leaflet-tile-pane{filter:grayscale(1) contrast(.9) brightness(1.05);opacity:.7}
             .leaflet-container{font:13px var(--text);background:var(--night)}
-            .leaflet-control-attribution{background:rgba(10,18,32,.6)!important;color:var(--dim)!important}
+            .leaflet-control-attribution{background:rgba(var(--night-rgb),.6)!important;color:var(--dim)!important}
             .leaflet-control-attribution a{color:var(--fog)!important}
             .leaflet-bar a{background:var(--deep);color:var(--moon);border-color:var(--rule)}
-            .leaflet-bar a:hover{background:#15223a;color:var(--moon)}
+            .leaflet-bar a:hover{background:var(--hover,#15223a);color:var(--moon)}
             /* ---- hero: every segment on one map */
             #hero{position:relative;height:82vh;min-height:560px;overflow:hidden}
             #map{position:absolute;inset:0}
             #hero .leaflet-top{top:var(--top-h,64px)}
             .top{position:absolute;left:0;right:0;top:0;z-index:600;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;
-              gap:10px 24px;padding:12px 20px 24px 28px;pointer-events:none;background:linear-gradient(var(--night) 40%,rgba(10,18,32,0))}
+              gap:10px 24px;padding:12px 20px 24px 28px;pointer-events:none;background:linear-gradient(var(--night) 40%,rgba(var(--night-rgb),0))}
             .top>*{pointer-events:auto}
             .title{font:800 22px/1 var(--display);color:var(--moon);margin:0;letter-spacing:.02em;flex:none}
             .title b{font-weight:inherit}
@@ -900,14 +901,14 @@ public final class Segments {
             .top .site-switch{margin-left:auto}
             .hud{position:absolute;left:28px;bottom:32px;z-index:600;max-width:min(560px,calc(100% - 56px));pointer-events:none}
             .hud::before{content:'';position:absolute;z-index:-1;inset:-140px -220px -60px -140px;pointer-events:none;
-              background:radial-gradient(closest-side,rgba(10,18,32,.9),rgba(10,18,32,.62) 55%,rgba(10,18,32,0))}
+              background:radial-gradient(closest-side,rgba(var(--night-rgb),.9),rgba(var(--night-rgb),.62) 55%,rgba(var(--night-rgb),0))}
             .hud *{pointer-events:auto}
             h1{font:800 clamp(56px,9vw,124px)/.84 var(--display);color:var(--moon);margin:0;letter-spacing:-.005em}
             #lede{margin:16px 0 0;max-width:52ch}
             .pick{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
             .pick button i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px;vertical-align:1px}
             .pin{display:grid;place-items:center;width:24px;height:24px;border-radius:50%;font:700 14px/1 var(--display);color:#fff;
-              border:2px solid var(--night);box-shadow:0 0 0 1px rgba(238,241,247,.35)}
+              border:2px solid var(--night);box-shadow:0 0 0 1px rgba(var(--moon-rgb),.35)}
             /* ---- the list */
             main{max-width:1180px;margin:0 auto;padding:0 28px}
             #list{list-style:none;margin:0;padding:0}
@@ -1063,7 +1064,7 @@ public final class Segments {
                 var hit=L.polyline(seg.pts,{color:'#000',weight:18,opacity:0});
                 var mid=seg.pts[seg.pts.length>>1],pin=L.marker(mid,{icon:pinIcon(seg),keyboard:false,title:seg.title});
                 [hit,pin].forEach(function(l){
-                  l.on('mouseover',function(e){line.setStyle({weight:6,color:'#eef1f7'});var o=e.originalEvent;
+                  l.on('mouseover',function(e){line.setStyle({weight:6,color:''+TC.moon+''});var o=e.originalEvent;
                     showTip('<b>'+seg.no+'. '+esc(seg.title)+'</b><br>'+km(seg.m)+(seg.climb>=10?', '+seg.climb+L(' m climb',' m klimmen'):'')+'<br>'
                       +seg.efforts.length+L(' times through',' keer')+'<br><span>'+L('Click to see them','Klik om ze te zien')+'</span>',o.clientX,o.clientY)});
                   l.on('mouseout',function(){line.setStyle({weight:4,color:COLOR[c]});hideTip()});
@@ -1087,8 +1088,8 @@ public final class Segments {
               L.tileLayer(TILES,{maxZoom:19,attribution:ATTR}).addTo(m);
               L.polyline(seg.pts,{color:COLOR[seg.c],weight:10,opacity:.2,interactive:false}).addTo(m);
               var line=L.polyline(seg.pts,{color:COLOR[seg.c],weight:4,opacity:1,interactive:false}).addTo(m);
-              L.circleMarker(seg.pts[0],{radius:6,color:'#eef1f7',weight:2,fillColor:'#0a1220',fillOpacity:1,interactive:false}).addTo(m);
-              L.circleMarker(seg.pts[seg.pts.length-1],{radius:6,color:'#0a1220',weight:2,fillColor:COLOR[seg.c],fillOpacity:1,interactive:false}).addTo(m);
+              L.circleMarker(seg.pts[0],{radius:6,color:''+TC.moon+'',weight:2,fillColor:''+TC.night+'',fillOpacity:1,interactive:false}).addTo(m);
+              L.circleMarker(seg.pts[seg.pts.length-1],{radius:6,color:''+TC.night+'',weight:2,fillColor:COLOR[seg.c],fillOpacity:1,interactive:false}).addTo(m);
               m.fitBounds(line.getBounds(),{padding:[26,26],maxZoom:17})}
             function card(seg){
               var c=seg.c,li=document.createElement('li'),es=seg.efforts,vals=es.map(function(e){return e.v}),
@@ -1128,13 +1129,13 @@ public final class Segments {
               function Y(v){v=Math.max(lo,Math.min(hi,v));var f=(v-lo)/(hi-lo);return c=='run'?T+f*(H-T-B):T+(1-f)*(H-T-B)}
               var s='';
               ticks(lo,hi,c=='run'?[5,10,15,20,30,60,120,300]:[.5,1,2,2.5,5,10]).forEach(function(v){var y=Y(v);
-                s+='<line x1="'+L0+'" x2="'+(W-R)+'" y1="'+y.toFixed(1)+'" y2="'+y.toFixed(1)+'" stroke="#1d2a44"/>'
-                  +'<text x="'+(L0-10)+'" y="'+(y+4).toFixed(1)+'" fill="#76829b" font-size="'+FS+'" text-anchor="end">'+(c=='run'?clock(v):dec(v%1?v.toFixed(1):v))+'</text>'});
+                s+='<line x1="'+L0+'" x2="'+(W-R)+'" y1="'+y.toFixed(1)+'" y2="'+y.toFixed(1)+'" stroke="'+TC.rule+'"/>'
+                  +'<text x="'+(L0-10)+'" y="'+(y+4).toFixed(1)+'" fill="'+TC.dim+'" font-size="'+FS+'" text-anchor="end">'+(c=='run'?clock(v):dec(v%1?v.toFixed(1):v))+'</text>'});
               var y0=new Date(n0*864e5).getUTCFullYear()+1,y1=new Date(n1*864e5).getUTCFullYear(),step=Math.max(1,Math.ceil((y1-y0+1)/10));
               for(var y=y0;y<=y1;y++){var x=X(Date.UTC(y,0,1)/864e5);
-                s+='<line x1="'+x.toFixed(1)+'" x2="'+x.toFixed(1)+'" y1="'+T+'" y2="'+(H-B)+'" stroke="#1d2a44" stroke-dasharray="2 4"/>';
-                if((y-y0)%step==0)s+='<text x="'+(x+4).toFixed(1)+'" y="'+(H-8)+'" fill="#76829b" font-size="'+FS+'">'+y+'</text>'}
-              if(y0>y1)s+='<text x="'+L0+'" y="'+(H-8)+'" fill="#76829b" font-size="'+FS+'">'+new Date(n0*864e5).getUTCFullYear()+'</text>';
+                s+='<line x1="'+x.toFixed(1)+'" x2="'+x.toFixed(1)+'" y1="'+T+'" y2="'+(H-B)+'" stroke="'+TC.rule+'" stroke-dasharray="2 4"/>';
+                if((y-y0)%step==0)s+='<text x="'+(x+4).toFixed(1)+'" y="'+(H-8)+'" fill="'+TC.dim+'" font-size="'+FS+'">'+y+'</text>'}
+              if(y0>y1)s+='<text x="'+L0+'" y="'+(H-8)+'" fill="'+TC.dim+'" font-size="'+FS+'">'+new Date(n0*864e5).getUTCFullYear()+'</text>';
               es.forEach(function(e){s+='<circle cx="'+X(e.n).toFixed(1)+'" cy="'+Y(e.v).toFixed(1)+'" r="3.4" fill="'+COLOR[c]+'" fill-opacity=".62"/>'});
               // Rolling median: the middle of every time through within half a year either side, broken where a year passed without any.
               var path='',prev=null,j0=0,j1=0;
@@ -1142,10 +1143,10 @@ public final class Segments {
                 if(j1-j0<3){prev=null;return}
                 var m=median(es.slice(j0,j1).map(function(x){return x.v}));
                 path+=(prev!=null&&e.n-prev<=365?'L':'M')+X(e.n).toFixed(1)+' '+Y(m).toFixed(1);prev=e.n});
-              s+='<path d="'+path+'" fill="none" stroke="#0a1220" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" opacity=".7"/>';
-              s+='<path d="'+path+'" fill="none" stroke="#eef1f7" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>';
-              s+='<circle cx="'+X(seg.best.n).toFixed(1)+'" cy="'+Y(seg.best.v).toFixed(1)+'" r="7" fill="none" stroke="#eef1f7" stroke-width="2"/>';
-              s+='<circle class="hl" r="6" fill="'+COLOR[c]+'" stroke="#eef1f7" stroke-width="2" visibility="hidden"/>';
+              s+='<path d="'+path+'" fill="none" stroke="'+TC.night+'" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" opacity=".7"/>';
+              s+='<path d="'+path+'" fill="none" stroke="'+TC.moon+'" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>';
+              s+='<circle cx="'+X(seg.best.n).toFixed(1)+'" cy="'+Y(seg.best.v).toFixed(1)+'" r="7" fill="none" stroke="'+TC.moon+'" stroke-width="2"/>';
+              s+='<circle class="hl" r="6" fill="'+COLOR[c]+'" stroke="'+TC.moon+'" stroke-width="2" visibility="hidden"/>';
               svg.setAttribute('viewBox','0 0 '+W+' '+H);svg.innerHTML=s;
               var hl=svg.querySelector('.hl'),hot=null;
               function near(ev){var r=svg.getBoundingClientRect(),sx=r.width/W,sy=r.height/H,px=(ev.clientX-r.left)/sx,py=(ev.clientY-r.top)/sy,best=null,bd=16;

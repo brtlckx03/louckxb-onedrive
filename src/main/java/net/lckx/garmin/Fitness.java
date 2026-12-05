@@ -748,7 +748,7 @@ public final class Fitness {
             .keys{display:flex;flex-wrap:wrap;gap:6px 20px;margin:0;padding:0;list-style:none;font-size:14px}
             .keys li{display:flex;align-items:center;gap:8px}
             .sw{display:inline-block;width:22px;height:0;border-top:2px solid var(--moon)}
-            .sw.faint{border-top:2px solid rgba(238,241,247,.42)}
+            .sw.faint{border-top:2px solid rgba(var(--moon-rgb),.42)}
             .dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--moon);border:2px solid var(--night);box-shadow:0 0 0 1px var(--moon)}
             .ring{display:inline-block;width:10px;height:10px;border-radius:50%;border:2px solid var(--moon)}
             .band{display:inline-block;width:14px;height:12px;border-radius:3px}
@@ -866,7 +866,7 @@ public final class Fitness {
             var MONTHS=NL?['jan','feb','mrt','apr','mei','jun','jul','aug','sep','okt','nov','dec']:['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
             var WEEKDAYS=NL?['zo','ma','di','wo','do','vr','za']:['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
             if(NL)document.title=document.title.replace('Fitness and form','Conditie en vorm');
-            var C={fresh:'#3d8fd6',tired:'#d9702a',moon:'#eef1f7',fog:'#a9b4ca',dim:'#76829b',rule:'#1d2a44',night:'#0a1220'};
+            var C={fresh:'#3d8fd6',tired:'#d9702a',moon:''+TC.moon+'',fog:''+TC.fog+'',dim:''+TC.dim+'',rule:''+TC.rule+'',night:''+TC.night+''};
             var S0=Date.UTC(+F.start.slice(0,4),+F.start.slice(5,7)-1,+F.start.slice(8,10));
             function dt(i){return new Date(S0+i*864e5)}
             function iso(i){return dt(i).toISOString().slice(0,10)}
@@ -908,7 +908,7 @@ public final class Fitness {
               return s}
             function gapRects(w,top,h){return F.gaps.filter(function(g){return g[1]>=v0&&g[0]<=v1}).map(function(g){
               var a=X(Math.max(v0,g[0]),w),b=X(Math.min(v1,g[1]),w);return '<rect x="'+a+'" y="'+top+'" width="'+Math.max(1,b-a)+'" height="'+h+'" fill="url(#hatch)"/>'}).join('')}
-            var HATCH='<defs><pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="rgba(15,26,46,.6)"/><line x1="0" y1="0" x2="0" y2="6" stroke="#1d2a44" stroke-width="2"/></pattern></defs>';
+            var HATCH='<defs><pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="rgba('+TC.deepRgb+',.6)"/><line x1="0" y1="0" x2="0" y2="6" stroke="'+TC.rule+'" stroke-width="2"/></pattern></defs>';
             function line(arr,w,Y){var s='',step=Math.max(1,Math.floor((v1-v0)/(w*1.5)));
               for(var i=v0;i<=v1;i+=step)s+=(i==v0?'M':'L')+X(i,w).toFixed(1)+' '+Y(arr[i]).toFixed(1);
               if((v1-v0)%step)s+='L'+X(v1,w).toFixed(1)+' '+Y(arr[v1]).toFixed(1);return s}
@@ -924,7 +924,7 @@ public final class Fitness {
                 +'<text x="'+(L-8)+'" y="'+(y+4)+'" fill="'+C.dim+'" font-size="12" text-anchor="end">'+v+'</text>'}
               s+=gapRects(w,top,bot-top);
               s+='<g transform="translate(0,'+bot+')">'+yearTicks(w)+'</g>';
-              s+='<path d="'+line(ATL,w,mainY)+'" fill="none" stroke="rgba(238,241,247,.38)" stroke-width="1.25" stroke-linejoin="round"/>';
+              s+='<path d="'+line(ATL,w,mainY)+'" fill="none" stroke="rgba('+TC.moonRgb+',.38)" stroke-width="1.25" stroke-linejoin="round"/>';
               s+='<path d="'+line(CTL,w,mainY)+'" fill="none" stroke="'+C.moon+'" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>';
               F.peaks.forEach(function(p,k){if(p<v0||p>v1)return;var x=X(p,w),y=mainY(CTL[p]);
                 s+='<text x="'+x+'" y="'+(y-12)+'" fill="'+C.moon+'" font-size="13" font-weight="700" text-anchor="middle">'+Math.round(CTL[p])+'</text>'});
@@ -975,14 +975,14 @@ public final class Fitness {
               var p='M'+BX(0)+' '+bot;for(var i=0;i<N;i+=step)p+='L'+BX(i).toFixed(1)+' '+(bot-CTL[i]/mx*(bot-top)).toFixed(1);
               p+='L'+BX(N-1)+' '+bot+'Z';
               s+='<rect x="'+L+'" y="'+top+'" width="'+(bw-L-R)+'" height="'+(bot-top)+'" fill="'+C.night+'" stroke="'+C.rule+'"/>';
-              s+='<path d="'+p+'" fill="rgba(169,180,202,.35)"/>';
+              s+='<path d="'+p+'" fill="rgba('+TC.fogRgb+',.35)"/>';
               var a=dt(0).getUTCFullYear(),b=dt(N-1).getUTCFullYear(),each=(bw/(b-a+1))<36?2:1;
               for(var y=a+1;y<=b;y++){if(y%each)continue;var x=BX((Date.UTC(y,0,1)-S0)/864e5);s+='<text x="'+(x+2)+'" y="'+(BH-5)+'" fill="'+C.dim+'" font-size="11">'+y+'</text>'
                 +'<line x1="'+x+'" x2="'+x+'" y1="'+bot+'" y2="'+(bot+4)+'" stroke="'+C.rule+'"/>'}
               var x0=BX(v0),x1=BX(v1);
-              s+='<rect x="'+L+'" y="'+top+'" width="'+Math.max(0,x0-L)+'" height="'+(bot-top)+'" fill="rgba(10,18,32,.55)"/>';
-              s+='<rect x="'+x1+'" y="'+top+'" width="'+Math.max(0,bw-R-x1)+'" height="'+(bot-top)+'" fill="rgba(10,18,32,.55)"/>';
-              s+='<rect class="win" x="'+x0+'" y="'+top+'" width="'+Math.max(2,x1-x0)+'" height="'+(bot-top)+'" fill="rgba(238,241,247,.10)" stroke="'+C.moon+'" stroke-width="1.5" rx="2"/>';
+              s+='<rect x="'+L+'" y="'+top+'" width="'+Math.max(0,x0-L)+'" height="'+(bot-top)+'" fill="rgba('+TC.nightRgb+',.55)"/>';
+              s+='<rect x="'+x1+'" y="'+top+'" width="'+Math.max(0,bw-R-x1)+'" height="'+(bot-top)+'" fill="rgba('+TC.nightRgb+',.55)"/>';
+              s+='<rect class="win" x="'+x0+'" y="'+top+'" width="'+Math.max(2,x1-x0)+'" height="'+(bot-top)+'" fill="rgba('+TC.moonRgb+',.10)" stroke="'+C.moon+'" stroke-width="1.5" rx="2"/>';
               s+='<rect class="h" data-h="0" x="'+(x0-5)+'" y="'+top+'" width="10" height="'+(bot-top)+'" fill="transparent"/><rect class="h" data-h="1" x="'+(x1-5)+'" y="'+top+'" width="10" height="'+(bot-top)+'" fill="transparent"/>';
               s+='<rect x="'+(x0-2)+'" y="'+(top+(bot-top)/2-9)+'" width="4" height="18" rx="2" fill="'+C.moon+'" pointer-events="none"/><rect x="'+(x1-2)+'" y="'+(top+(bot-top)/2-9)+'" width="4" height="18" rx="2" fill="'+C.moon+'" pointer-events="none"/>';
               brush.setAttribute('viewBox','0 0 '+bw+' '+BH);brush.setAttribute('height',BH);brush.innerHTML=s;
@@ -1010,7 +1010,7 @@ public final class Fitness {
               return s}
             function keyTip(a){return '<b>'+(a.kind==1?T('Race','Wedstrijd'):T('One of the year\\'s biggest sessions','Een van de zwaarste trainingen van het jaar'))+'</b><br>'+(ICONS[a.sport]||'')+' '+esc(a.name||a.sport)
               +'<br>'+fmtDate(a.i)+(a.time?', '+a.time:'')+', '+fmtDur(a.secs)+'<br>'+T('Load ','Belasting ')+a.load+SRC[a.src]+'<br>'+T('Fitness that day ','Conditie die dag ')+Math.round(CTL[a.i])
-              +T(', form ',', vorm ')+Math.round(tsb(a.i))+' ('+zoneName(tsb(a.i))+')<br><span style="color:#76829b">'+T('Click to open the report','Klik om het verslag te openen')+'</span>'}
+              +T(', form ',', vorm ')+Math.round(tsb(a.i))+' ('+zoneName(tsb(a.i))+')<br><span style="color:'+TC.dim+'">'+T('Click to open the report','Klik om het verslag te openen')+'</span>'}
             [main,formC].forEach(function(svg){
               svg.addEventListener('pointermove',function(e){var k=e.target.closest&&e.target.closest('a[data-k]');
                 var r=svg.getBoundingClientRect(),w=W(svg),i=Math.max(v0,Math.min(v1,dayAt((e.clientX-r.left)/r.width*w,w)));

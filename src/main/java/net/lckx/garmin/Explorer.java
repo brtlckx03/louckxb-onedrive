@@ -309,12 +309,13 @@ public final class Explorer {
             .stage{position:relative;overflow:hidden}
             #map{position:absolute;inset:0;background:var(--night)}
             #map .leaflet-tile-pane{filter:grayscale(1) invert(1) brightness(.34) contrast(1.3) sepia(.35) hue-rotate(185deg);opacity:.6}
+            :root[data-theme=light] #map .leaflet-tile-pane{filter:grayscale(1) contrast(.9) brightness(1.05);opacity:.7}
             .leaflet-container{font:13px var(--text)}
             .stage .leaflet-top{top:var(--top-h,64px)}
-            .leaflet-control-attribution{background:rgba(10,18,32,.6)!important;color:var(--dim)!important}
+            .leaflet-control-attribution{background:rgba(var(--night-rgb),.6)!important;color:var(--dim)!important}
             .leaflet-control-attribution a{color:var(--fog)!important}
             .top{position:absolute;left:0;right:0;top:0;z-index:600;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;
-              gap:10px 24px;padding:12px 20px 24px 28px;pointer-events:none;background:linear-gradient(var(--night) 40%,rgba(10,18,32,0))}
+              gap:10px 24px;padding:12px 20px 24px 28px;pointer-events:none;background:linear-gradient(var(--night) 40%,rgba(var(--night-rgb),0))}
             .top>*{pointer-events:auto}
             .title{font:800 22px/1 var(--display);color:var(--moon);margin:0;letter-spacing:.02em;flex:none}
             .title b{font-weight:inherit}
@@ -325,7 +326,7 @@ public final class Explorer {
             .top .site-switch{margin-left:auto}
             .hud{position:absolute;left:28px;bottom:28px;z-index:600;max-width:min(560px,calc(100% - 56px));pointer-events:none}
             .hud::before{content:'';position:absolute;z-index:-1;inset:-120px -220px -60px -120px;pointer-events:none;
-              background:radial-gradient(closest-side,rgba(10,18,32,.9),rgba(10,18,32,.6) 55%,rgba(10,18,32,0))}
+              background:radial-gradient(closest-side,rgba(var(--night-rgb),.9),rgba(var(--night-rgb),.6) 55%,rgba(var(--night-rgb),0))}
             .hud *{pointer-events:auto}
             #big{font:800 clamp(56px,9vw,124px)/.84 var(--display);color:var(--moon);margin:0;font-variant-numeric:tabular-nums}
             #big small{display:block;font-weight:500;font-size:.34em;color:var(--fog);margin:0 0 .3em .04em}
@@ -411,7 +412,7 @@ public final class Explorer {
             (function(){
             'use strict';
             var D=window.EXPLORER||{acts:[],tiles:[],icons:{}},ACTS=D.acts,ICONS=D.icons||{},Z=D.z||14,N=Math.pow(2,Z);
-            var COLOR={run:'#d95926',ride:'#3987e5',walk:'#199e70',other:'#8792a8'},GOLD='#ffc94a',MOON='#eef1f7';
+            var COLOR={run:'#d95926',ride:'#3987e5',walk:'#199e70',other:'#8792a8'},GOLD='#ffc94a',MOON=''+TC.moon+'';
             var NL=window.LANG=='nl';
             var LABEL={run:L('Running','Hardlopen'),ride:L('Cycling','Fietsen'),walk:L('Walking','Wandelen'),other:L('Other','Andere')};
             var ORDER=['run','ride','walk','other'];
@@ -624,13 +625,13 @@ public final class Explorer {
               var y0=+ys[0],y1=Math.max(+ys[ys.length-1],+THIS_YEAR),n=y1-y0+1,W=356,H=150,B=20,max=1,col=R.f=='all'?COLOR.ride:COLOR[R.f];
               for(var y=y0;y<=y1;y++)max=Math.max(max,R.years[y]||0);
               var bw=W/n,s='',cum=0,bestY=null;
-              s+='<line x1="0" x2="'+W+'" y1="'+(H-B)+'" y2="'+(H-B)+'" stroke="#1d2a44"/>';
+              s+='<line x1="0" x2="'+W+'" y1="'+(H-B)+'" y2="'+(H-B)+'" stroke="'+TC.rule+'"/>';
               for(var y=y0;y<=y1;y++){var v=R.years[y]||0,h=v/max*(H-B-16);cum+=v;if(!bestY||v>(R.years[bestY]||0))bestY=y;
                 var tipTxt='<b>'+y+'</b><br>'+fmtInt(v)+L(' new tiles',' nieuwe vakjes')+'<br>'+fmtInt(cum)+L(' in total',' in totaal');
                 s+='<rect x="'+((y-y0)*bw+1).toFixed(1)+'" y="'+(H-B-h).toFixed(1)+'" width="'+Math.max(1,bw-2).toFixed(1)+'" height="'+Math.max(v?1:0,h).toFixed(1)+'" rx="1.5" fill="'+(String(y)==THIS_YEAR?MOON:col)+'"/>'
                   +'<rect x="'+((y-y0)*bw).toFixed(1)+'" y="0" width="'+bw.toFixed(1)+'" height="'+H+'" fill="transparent" data-tip="'+esc(tipTxt)+'"/>';
-                var stp=Math.ceil(n/6);if((y-y0)%stp==0&&(y==y1||y1-y>=stp*.6)||y==y1&&(y-y0)%stp>=stp*.6)s+='<text x="'+((y-y0)*bw+bw/2).toFixed(1)+'" y="'+(H-4)+'" fill="#76829b" font-size="11" text-anchor="middle">'+y+'</text>'}
-              s+='<text x="0" y="10" fill="#76829b" font-size="11">'+fmtInt(max)+'</text>';
+                var stp=Math.ceil(n/6);if((y-y0)%stp==0&&(y==y1||y1-y>=stp*.6)||y==y1&&(y-y0)%stp>=stp*.6)s+='<text x="'+((y-y0)*bw+bw/2).toFixed(1)+'" y="'+(H-4)+'" fill="'+TC.dim+'" font-size="11" text-anchor="middle">'+y+'</text>'}
+              s+='<text x="0" y="10" fill="'+TC.dim+'" font-size="11">'+fmtInt(max)+'</text>';
               svg.setAttribute('viewBox','0 0 '+W+' '+H);svg.innerHTML=s;
               document.getElementById('yearsNote').textContent=L('The most new ones in '+bestY+' ('+fmtInt(R.years[bestY])+'). This year is the light bar.',
                 'De meeste nieuwe in '+bestY+' ('+fmtInt(R.years[bestY])+'). Dit jaar is de lichte staaf.');

@@ -409,23 +409,20 @@ public final class Together {
             #map .leaflet-tile-pane{filter:grayscale(1) invert(1) brightness(.34) contrast(1.3) sepia(.35) hue-rotate(185deg);opacity:.6}
             .leaflet-container{font:13px var(--text)}
             .leaflet-top.leaflet-right{top:calc(var(--top-h,64px) - 10px)}
-            .leaflet-control-attribution{background:rgba(10,18,32,.6)!important;color:var(--dim)!important}
+            .leaflet-control-attribution{background:rgba(var(--night-rgb),.6)!important;color:var(--dim)!important}
             .leaflet-control-attribution a{color:var(--fog)!important}
             .top{position:absolute;left:0;right:0;top:0;z-index:600;display:flex;flex-direction:column;align-items:stretch;
-              gap:10px;padding:12px 20px 30px 28px;pointer-events:none;background:linear-gradient(var(--night) 50%,rgba(10,18,32,0))}
+              gap:10px;padding:12px 20px 30px 28px;pointer-events:none;background:linear-gradient(var(--night) 50%,rgba(var(--night-rgb),0))}
             .top>*{pointer-events:auto}
             .title{font:800 22px/1 var(--display);color:var(--moon);margin:0;letter-spacing:.02em}
             .brand{display:flex;align-items:center;gap:16px}
-            .mapmode{display:inline-flex;border:1px solid var(--rule);border-radius:999px;padding:2px;background:var(--deep)}
-            .mapmode button{border:0;padding:4px 11px;font-size:13px;background:none}
-            .mapmode button[aria-pressed=true]{background:var(--moon);color:var(--night)}
             .top .site-nav{order:-1;color:var(--moon);min-width:0;margin-left:-8px;font-size:13.5px;--site-active-bg:var(--moon);--site-active-fg:var(--night)}
             .top .site-nav a{padding:4px 8px}
             .top .site-seg a{padding:3px 8px}
             .top .site-switch{margin-left:auto}
             .hud{position:absolute;left:28px;bottom:28px;z-index:600;max-width:min(640px,calc(100% - 56px));pointer-events:none}
             .hud::before{content:'';position:absolute;z-index:-1;inset:-120px -220px -60px -120px;
-              background:radial-gradient(closest-side,rgba(10,18,32,.9),rgba(10,18,32,.6) 55%,rgba(10,18,32,0))}
+              background:radial-gradient(closest-side,rgba(var(--night-rgb),.9),rgba(var(--night-rgb),.6) 55%,rgba(var(--night-rgb),0))}
             .hud *{pointer-events:auto}
             #big{font:800 clamp(56px,9vw,124px)/.84 var(--display);color:var(--moon);margin:0}
             #big small{display:block;font-weight:500;font-size:.34em;color:var(--fog);margin:0 0 .3em .04em}
@@ -493,9 +490,7 @@ public final class Together {
             <div class="app">
               <section class="stage" aria-label="Map" data-nl-aria="Kaart">
                 <div id="map"></div>
-                <div class="top" id="top"><div class="brand"><p class="title" data-nl="Samen">Together</p>
-                  <span class="mapmode" role="group" aria-label="Map style" data-nl-aria="Kaartstijl"><button type="button" data-theme="dark" data-nl="Donkere kaart">Dark map</button><button
-                    type="button" data-theme="light" data-nl="Lichte kaart">Light map</button></span></div>
+                <div class="top" id="top"><div class="brand"><p class="title" data-nl="Samen">Together</p></div>
                   {{NAV}}</div>
                 <div class="hud">
                   <p id="big"></p>
@@ -535,13 +530,13 @@ public final class Together {
     private static final String JS = """
             (function(){
             'use strict';
-            var ALL=window.TOGETHER||[],MOON='#eef1f7',NL=LANG=='nl';
+            var ALL=window.TOGETHER||[],MOON=''+TC.moon+'',NL=LANG=='nl';
             // The map in two styles. On light tiles the routes "side by side" turn to dark ink with a white halo, and the two
             // colours are a shade darker so they keep 3:1 contrast against the paper.
-            var THEMES={dark:{a:'#c98500',b:'#9085e9',ink:MOON,halo:MOON,haloW:7,haloO:.07,lineO:.75,glowW:10,glowO:.14,ring:'#0a1220'},
+            var THEMES={dark:{a:'#c98500',b:'#9085e9',ink:MOON,halo:MOON,haloW:7,haloO:.07,lineO:.75,glowW:10,glowO:.14,ring:''+TC.night+''},
                         light:{a:'#a86d00',b:'#6f62d6',ink:'#1d2433',halo:'#ffffff',haloW:6,haloO:.85,lineO:.85,glowW:8,glowO:.9,ring:'#ffffff'}};
-            var THEME='dark',qm=/[?&]map=(dark|light)/.exec(location.search);try{if(localStorage.getItem('garmin-together-map')=='light')THEME='light'}catch(e){}
-            if(qm)THEME=qm[1];
+            // The site's theme (menu bar) picks the map style.
+            var THEME=window.THEME=='light'?'light':'dark';
             if(NL)document.title='Samen · '+NAME_A+' en '+NAME_B;
             var TH=THEMES[THEME];document.body.classList.toggle('light',THEME=='light');
             var MONTHS=NL?['januari','februari','maart','april','mei','juni','juli','augustus','september','oktober','november','december']
@@ -635,13 +630,10 @@ public final class Together {
               live.ga.setStyle({color:TH.a});live.gb.setStyle({color:TH.b});live.a.setStyle({color:TH.a});live.b.setStyle({color:TH.b});
               live.glow.setStyle({color:TH.halo,weight:TH.glowW,opacity:TH.glowO});live.w.setStyle({color:TH.ink});
               dots.a.setStyle({color:TH.ring,fillColor:TH.a});dots.b.setStyle({color:TH.ring,fillColor:TH.b})}
-            function setTheme(t){THEME=t;TH=THEMES[t];document.body.classList.toggle('light',t=='light');
-              try{localStorage.setItem('garmin-together-map',t)}catch(e){}
-              document.querySelectorAll('[data-theme]').forEach(function(b){b.setAttribute('aria-pressed',b.dataset.theme==t)});
+            function mapStyle(t){THEME=t;TH=THEMES[t];document.body.classList.toggle('light',t=='light');
               webHalo.forEach(function(p){p.setStyle({color:TH.halo,weight:TH.haloW,opacity:TH.haloO})});
               webLine.forEach(function(p){p.setStyle({color:TH.ink,opacity:TH.lineO})});styleOne()}
-            document.querySelectorAll('[data-theme]').forEach(function(b){b.onclick=function(){setTheme(b.dataset.theme)}});
-            setTheme(THEME);
+            mapStyle(THEME);
             function draw(){if(!cur)return;var pa=at(trA,T),pb=at(trB,T);dots.a.setLatLng(pa);dots.b.setLatLng(pb);
               live.a.setLatLngs(upto(trA,T));live.b.setLatLngs(upto(trB,T));
               var parts=[],run=null;for(var i=0;i<trB.t.length&&trB.t[i]<=T;i++){if(trB.near[i]){if(!run)parts.push(run=[]);run.push(trB.p[i])}else run=null}
@@ -682,21 +674,21 @@ public final class Together {
               var y0=+ALL[0].d.slice(0,4),y1=+ALL[ALL.length-1].d.slice(0,4),rows=[],max=1;
               for(var y=y0;y<=y1;y++){var r={y:y,t:0,e:0,km:0};ALL.forEach(function(o){if(+o.d.slice(0,4)==y){r[o.k]++;if(o.k=='t')r.km+=o.tk}});rows.push(r);if(r.t+r.e>max)max=r.t+r.e}
               var W=1000,H=230,B=26,bw=(W-40)/rows.length,s='';
-              [0,.5,1].forEach(function(f){var v=Math.round(max*f),yy=H-B-(H-B-10)*v/max;s+='<line x1="30" x2="'+W+'" y1="'+yy+'" y2="'+yy+'" stroke="#1d2a44"/><text x="22" y="'+(yy+4)+'" fill="#76829b" font-size="12" text-anchor="end">'+v+'</text>'});
+              [0,.5,1].forEach(function(f){var v=Math.round(max*f),yy=H-B-(H-B-10)*v/max;s+='<line x1="30" x2="'+W+'" y1="'+yy+'" y2="'+yy+'" stroke="'+TC.rule+'"/><text x="22" y="'+(yy+4)+'" fill="'+TC.dim+'" font-size="12" text-anchor="end">'+v+'</text>'});
               rows.forEach(function(r,i){var x=40+i*bw+bw*.18,w=bw*.64,ht=(H-B-10)*r.t/max,he=(H-B-10)*r.e/max,base=H-B;
                 var t='<b>'+r.y+'</b><br>'+r.t+L(' side by side',' zij aan zij')+(r.km?', '+fmtInt(r.km)+' km':'')+'<br>'+r.e+L(' same event',' zelfde evenement');
-                if(r.t)s+='<rect x="'+x+'" y="'+(base-ht)+'" width="'+w+'" height="'+ht+'" rx="3" fill="#eef1f7" data-tip="'+esc(t)+'"/>';
-                if(r.e)s+='<rect x="'+x+'" y="'+(base-ht-he-(r.t?2:0))+'" width="'+w+'" height="'+he+'" rx="3" fill="#4a5878" data-tip="'+esc(t)+'"/>';
+                if(r.t)s+='<rect x="'+x+'" y="'+(base-ht)+'" width="'+w+'" height="'+ht+'" rx="3" fill="'+TC.moon+'" data-tip="'+esc(t)+'"/>';
+                if(r.e)s+='<rect x="'+x+'" y="'+(base-ht-he-(r.t?2:0))+'" width="'+w+'" height="'+he+'" rx="3" fill="'+TC.mute+'" data-tip="'+esc(t)+'"/>';
                 s+='<rect x="'+(40+i*bw)+'" y="0" width="'+bw+'" height="'+(H-B)+'" fill="transparent" data-tip="'+esc(t)+'"/>';
-                s+='<text x="'+(40+i*bw+bw/2)+'" y="'+(H-6)+'" fill="#a9b4ca" font-size="13" text-anchor="middle">'+r.y+'</text>'});
+                s+='<text x="'+(40+i*bw+bw/2)+'" y="'+(H-6)+'" fill="'+TC.fog+'" font-size="13" text-anchor="middle">'+r.y+'</text>'});
               var svg=document.getElementById('years');svg.setAttribute('viewBox','0 0 '+W+' '+H);svg.innerHTML=s;
               svg.addEventListener('mousemove',function(e){var t=e.target.getAttribute('data-tip');if(t)showTip(t,e.clientX,e.clientY);else hideTip()});
               svg.addEventListener('mouseleave',hideTip);
               var best=rows.slice().sort(function(a,b){return b.t-a.t})[0];
               document.getElementById('yearsLede').innerHTML=NL
-                ?'Tochten per jaar: <span style="color:#eef1f7">zij aan zij</span> en <span style="color:#8f9bb8">zelfde evenement</span>. '
+                ?'Tochten per jaar: <span style="color:'+TC.moon+'">zij aan zij</span> en <span style="color:'+TC.mute2+'">zelfde evenement</span>. '
                   +(best&&best.t?'Jullie beste jaar samen was '+best.y+', met '+best.t+' tochten zij aan zij.':'')
-                :'Outings per year: <span style="color:#eef1f7">side by side</span> and <span style="color:#8f9bb8">same event</span>. '
+                :'Outings per year: <span style="color:'+TC.moon+'">side by side</span> and <span style="color:'+TC.mute2+'">same event</span>. '
                   +(best&&best.t?'Your best year together was '+best.y+', with '+best.t+' outings side by side.':'');
               var list=SIDE.length?SIDE:ALL,first=list[0],longest=list.reduce(function(m,o){return o.ts>m.ts?o:m},list[0]),
                 lastO=list[list.length-1];

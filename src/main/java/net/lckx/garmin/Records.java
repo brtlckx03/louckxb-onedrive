@@ -11,8 +11,8 @@ import static net.lckx.garmin.Util.num;
 import static net.lckx.garmin.Util.str;
 
 /**
- * The records page: the best ever per kind of record, the best of every year, and per year the distance and time of
- * each sport. Built from the same activities as the overview (hidden and excluded ones left out), so it agrees with it.
+ * The records page: per year the distance and time of each sport, then the best of every year, then the best ever per kind
+ * of record. Built from the same activities as the overview (hidden and excluded ones left out), so it agrees with it.
  */
 final class Records {
     static final String PAGE_FILE = "records.html";
@@ -61,17 +61,17 @@ final class Records {
                 + "<title>Records · " + label + "</title>" + Site.HEAD
                 + "<style>" + DescribeGarminFile.CSS + CSS + "</style></head><body><main>" + Site.nav(PAGE_FILE, 0)
                 + "<header><h1>Records</h1><p class=\"sub\" id=\"span\"></p></header>"
-                + "<section class=\"card\"><h2 data-nl=\"Beste ooit\">Best ever</h2>"
-                + "<p class=\"sub\" data-nl=\"Klik op een record om de activiteit te openen.\">Click a record to open the activity.</p>"
-                + "<div class=\"tiles\" id=\"best\"></div></section>"
-                + "<section class=\"card\"><h2 data-nl=\"De beste van elk jaar\">Each year’s best</h2>"
-                + "<p class=\"sub\" data-nl=\"De beste van alle jaren is gemarkeerd. Klik op een waarde om de activiteit te openen.\">"
-                + "The best of all years is marked. Click a value to open the activity.</p>"
-                + "<div class=\"ranges\" id=\"yearSport\" role=\"group\" aria-label=\"Sport\"></div><div class=\"scroll\" id=\"years\"></div></section>"
                 + "<section class=\"card\"><h2 data-nl=\"Afstand en tijd per jaar\">Distance and time per year</h2>"
                 + "<p class=\"sub\" data-nl=\"Alles wat je per sport deed, per jaar; het grootste jaar van elke sport is gemarkeerd.\">"
                 + "Everything you did per sport, year by year; each sport’s biggest year is marked.</p>"
                 + "<div class=\"scroll\" id=\"totals\"></div></section>"
+                + "<section class=\"card\"><h2 data-nl=\"De beste van elk jaar\">Each year’s best</h2>"
+                + "<p class=\"sub\" data-nl=\"De beste van alle jaren is gemarkeerd. Klik op een waarde om de activiteit te openen.\">"
+                + "The best of all years is marked. Click a value to open the activity.</p>"
+                + "<div class=\"ranges\" id=\"yearSport\" role=\"group\" aria-label=\"Sport\"></div><div class=\"scroll\" id=\"years\"></div></section>"
+                + "<section class=\"card\"><h2 data-nl=\"Beste ooit\">Best ever</h2>"
+                + "<p class=\"sub\" data-nl=\"Klik op een record om de activiteit te openen.\">Click a record to open the activity.</p>"
+                + "<div class=\"tiles\" id=\"best\"></div></section>"
                 + "</main><script>window.ACTS=" + data + ";</script><script>" + JS + "</script></body></html>";
     }
 
@@ -185,15 +185,17 @@ final class Records {
 
             // ---- distance and time per year, per sport
             var GROUPS=[['running','Running','Hardlopen'],['cycling','Cycling','Fietsen'],['indoor_cycling','Indoor cycling','Indoor fietsen'],
-              ['walking','Walking','Wandelen'],['swimming','Swimming','Zwemmen'],['rowing_and_paddling','Rowing and paddling','Roeien en peddelen'],['other','Other','Overige']];
+              ['walking','Walking','Wandelen'],['swimming','Swimming','Zwemmen'],['rowing_and_paddling','Rowing and paddling','Roeien en peddelen'],
+              ['racket_sports','Racket sports','Racketsporten'],['others','Others','Overige']];
+            // The same groups as the overview's sport tiles, so a column and its link show the same activities.
             var known={};GROUPS.forEach(function(g){known[g[0]]=1;});
-            function gOf(x){return known[x.group]&&x.group!=='other'?x.group:'other';}
+            function gOf(x){return known[x.group]?x.group:'others';}
             var sum={},used={};
             ACTS.forEach(function(x){var y=x.date.slice(0,4),g=gOf(x),k=y+' '+g,t=y+' total';used[g]=1;
               [k,t].forEach(function(key){var s=sum[key]=sum[key]||{dist:0,dur:0,n:0,gs:{}};s.dist+=x.dist;s.dur+=x.dur;s.n++;s.gs[x.group]=1;});});
-            // The overview, filtered on that year (and sport); "Other" only when the year's others are all one group.
+            // The overview, filtered on that year (and sport).
             function listHref(y,g,s){var p='from='+y+'-01-01&to='+y+'-12-31';
-              if(g!=='total'){var one=Object.keys(s.gs);if(g!=='other')p='sport='+g+'&'+p;else if(one.length===1)p='sport='+one[0]+'&'+p;}
+              if(g!=='total')p='sport='+g+'&'+p;
               return 'index.html#'+p;}
             var gs=GROUPS.filter(function(g){return used[g[0]];}).concat([['total','Total','Totaal']]);
             // Per column one unit: distance when the sport has distances (from 1 km in a year), else time.

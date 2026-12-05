@@ -785,24 +785,24 @@ public final class BestEfforts {
               var s='',lo=Math.min(goodV,badV),hi=Math.max(goodV,badV);
               var step=mode=='speed'?niceStep(hi-lo,5,[.5,1,2,5,10]):niceStep(hi-lo,5,[5,10,15,20,30,60,120,300]);
               for(var v=Math.ceil(lo/step)*step;v<=hi;v+=step){var y=Y(v);
-                s+='<line x1="'+L0+'" x2="'+(W-R)+'" y1="'+y.toFixed(1)+'" y2="'+y.toFixed(1)+'" stroke="#1d2a44"/>'
-                  +'<text x="'+(L0-8)+'" y="'+(y+4).toFixed(1)+'" fill="#76829b" font-size="12" text-anchor="end">'+(mode=='speed'?(step<1?dec(v.toFixed(1)):v):fmtT(v))+'</text>'}
+                s+='<line x1="'+L0+'" x2="'+(W-R)+'" y1="'+y.toFixed(1)+'" y2="'+y.toFixed(1)+'" stroke="'+TC.rule+'"/>'
+                  +'<text x="'+(L0-8)+'" y="'+(y+4).toFixed(1)+'" fill="'+TC.dim+'" font-size="12" text-anchor="end">'+(mode=='speed'?(step<1?dec(v.toFixed(1)):v):fmtT(v))+'</text>'}
               var ystep=Math.ceil((Y1-Y0+1)/7);
               for(var yr=Y0;yr<=Y1;yr++){var xa=X(Date.UTC(yr,0,1)/864e5),xm=X(Date.UTC(yr,6,1)/864e5);
-                s+='<line x1="'+xa.toFixed(1)+'" x2="'+xa.toFixed(1)+'" y1="'+T0+'" y2="'+(H-BT)+'" stroke="#16213a"/>';
-                if((yr-Y0)%ystep==0)s+='<text x="'+xm.toFixed(1)+'" y="'+(H-6)+'" fill="#76829b" font-size="12" text-anchor="middle">'+yr+'</text>'}
+                s+='<line x1="'+xa.toFixed(1)+'" x2="'+xa.toFixed(1)+'" y1="'+T0+'" y2="'+(H-BT)+'" stroke="'+TC.rule2+'"/>';
+                if((yr-Y0)%ystep==0)s+='<text x="'+xm.toFixed(1)+'" y="'+(H-6)+'" fill="'+TC.dim+'" font-size="12" text-anchor="middle">'+yr+'</text>'}
               var pts=[];
               list.forEach(function(e){var v=val(e);if(v<lo||v>hi)return;var p={e:e,x:X(e.n+.5),y:Y(v)};pts.push(p);
                 s+='<circle cx="'+p.x.toFixed(1)+'" cy="'+p.y.toFixed(1)+'" r="2.3" fill="'+color+'" fill-opacity=".3"/>'});
               var path=yb.map(function(e,i){return (i?'L':'M')+X(e.n+.5).toFixed(1)+' '+Y(val(e)).toFixed(1)}).join('');
-              s+='<path d="'+path+'" fill="none" stroke="#eef1f7" stroke-width="1.6" stroke-opacity=".75" stroke-linejoin="round"/>';
+              s+='<path d="'+path+'" fill="none" stroke="'+TC.moon+'" stroke-width="1.6" stroke-opacity=".75" stroke-linejoin="round"/>';
               var all=best(list);
               yb.forEach(function(e){var x=X(e.n+.5),y=Y(val(e)),top=e===all;
                 var label=e.date.slice(0,4)+L(' best: ',' beste: ')+fmtT(e.t)+(mode=='speed'?', '+kmh(e)+' '+KMH:', '+fmtPace(pace(e))+L(' per km',' per km'))+', '+(e.name||'')+', '+fmtDate(e.date);
                 s+='<a href="'+href(e)+'" data-i="'+list.indexOf(e)+'" aria-label="'+esc(label)+'">'
                   +(top?'<circle cx="'+x.toFixed(1)+'" cy="'+y.toFixed(1)+'" r="9" fill="none" stroke="'+color+'" stroke-width="1.5"/>':'')
-                  +'<circle cx="'+x.toFixed(1)+'" cy="'+y.toFixed(1)+'" r="4.5" fill="'+color+'" stroke="#0a1220" stroke-width="2"/></a>'});
-              s+='<circle class="hl" r="5.5" fill="none" stroke="#eef1f7" stroke-width="2" visibility="hidden" pointer-events="none"/>';
+                  +'<circle cx="'+x.toFixed(1)+'" cy="'+y.toFixed(1)+'" r="4.5" fill="'+color+'" stroke="'+TC.night+'" stroke-width="2"/></a>'});
+              s+='<circle class="hl" r="5.5" fill="none" stroke="'+TC.moon+'" stroke-width="2" visibility="hidden" pointer-events="none"/>';
               var div=document.createElement('div');div.className='chart';
               var left=list.length-pts.length;
               div.innerHTML='<h3>'+d.label+'</h3><p>'+list.length+(list.length==1?L(' effort',' prestatie'):L(' efforts',' prestaties'))+'. '
@@ -815,7 +815,7 @@ public final class BestEfforts {
               function tipFor(e){var y=years[e.date.slice(0,4)];
                 return '<b>'+fmtT(e.t)+'</b> '+(mode=='speed'?kmh(e)+' '+KMH:fmtPace(pace(e))+PERKM)
                   +(e===all?L(' · your best',' · je beste'):e===y?L(' · best of ',' · beste van ')+e.date.slice(0,4):'')
-                  +'<br>'+name(e)+'<br><span style="color:#76829b">'+fmtDate(e.date)+', '+where(e)+'</span>'}
+                  +'<br>'+name(e)+'<br><span style="color:'+TC.dim+'">'+fmtDate(e.date)+', '+where(e)+'</span>'}
               function near(ev){var r=svg.getBoundingClientRect(),sx=W/r.width,x=(ev.clientX-r.left)*sx,y=(ev.clientY-r.top)*sx,b=null,bd=24*sx;
                 pts.forEach(function(p){var dd=Math.hypot(p.x-x,p.y-y);if(dd<bd){bd=dd;b=p}});return b}
               var cur=null;
