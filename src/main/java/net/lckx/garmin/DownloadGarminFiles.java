@@ -182,6 +182,12 @@ public class DownloadGarminFiles {
         }
     }
 
+    /**
+     * Set by {@code --refresh}: download every file again, also the ones already on disk, so changes made in Garmin
+     * Connect afterwards (a new name, sport, description or a trimmed track) reach the reports.
+     */
+    private static boolean refresh;
+
     static void main(String[] args) throws Exception {
         LocalDate since = null;
         LocalDate until = null;
@@ -191,6 +197,7 @@ public class DownloadGarminFiles {
                 case "--since" -> since = LocalDate.parse(args[++i]);
                 case "--until" -> until = LocalDate.parse(args[++i]);
                 case "--list-only" -> listOnly = true;
+                case "--refresh" -> refresh = true;
                 case "--account" -> useAccount(args[++i]);
                 default -> {
                     System.err.println("Unknown argument: " + args[i]);
@@ -282,28 +289,28 @@ public class DownloadGarminFiles {
         Path gpx = activityDir.resolve(base + ".gpx");
         Path fit = activityDir.resolve(base + ".fit");
         Path json = activityDir.resolve(base + ".json");
-        if (Files.exists(tcx) && Files.exists(gpx) && Files.exists(fit) && Files.exists(json)) {
+        if (!refresh && Files.exists(tcx) && Files.exists(gpx) && Files.exists(fit) && Files.exists(json)) {
             run.skipped++;
             return false;
         }
         try {
             run.token = ensureFreshToken(run.token);
-            if (!Files.exists(tcx)) {
+            if (refresh || !Files.exists(tcx)) {
                 downloadExport(run.token, a.id, "tcx", tcx);
                 run.downloaded++;
                 System.out.printf("  [%d] %s.tcx%n", run.downloaded, base);
             }
-            if (!Files.exists(gpx)) {
+            if (refresh || !Files.exists(gpx)) {
                 downloadExport(run.token, a.id, "gpx", gpx);
                 run.downloaded++;
                 System.out.printf("  [%d] %s.gpx%n", run.downloaded, base);
             }
-            if (!Files.exists(fit)) {
+            if (refresh || !Files.exists(fit)) {
                 downloadFit(run.token, a.id, fit);
                 run.downloaded++;
                 System.out.printf("  [%d] %s.fit%n", run.downloaded, base);
             }
-            if (!Files.exists(json)) {
+            if (refresh || !Files.exists(json)) {
                 downloadSummary(run.token, a.id, json);
                 run.downloaded++;
                 System.out.printf("  [%d] %s.json%n", run.downloaded, base);
@@ -326,7 +333,7 @@ public class DownloadGarminFiles {
         Path target = dir.resolve(day + ".json");
         // Today and yesterday are always fetched again: the watch may not have synced the whole day yet.
         boolean recent = !day.isBefore(LocalDate.now().minusDays(1));
-        if (!recent && isCurrentWellnessSnapshot(target)) {
+        if (!recent && !refresh && isCurrentWellnessSnapshot(target)) {
             run.wSkip++;
             return false;
         }
@@ -373,7 +380,7 @@ public class DownloadGarminFiles {
     }
 
     private static void printUsageAndExit() {
-        System.err.println("Usage: DownloadGarminFiles [--account NAME] --since YYYY-MM-DD [--until YYYY-MM-DD]");
+        System.err.println("Usage: DownloadGarminFiles [--account NAME] --since YYYY-MM-DD [--until YYYY-MM-DD] [--refresh]");
         System.exit(1);
     }
 

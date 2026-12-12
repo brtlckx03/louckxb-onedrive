@@ -423,7 +423,7 @@ public class DescribeGarminFile {
             a.files = f;
             if (f.json != null) {
                 try {
-                    a.json = asMap(Json.parse(Files.readString(f.json)));
+                    a.json = StillTail.read(f.json);
                 } catch (Exception e) {
                     a.errors.add(f.json.getFileName() + ": " + e.getMessage());
                 }
@@ -692,6 +692,11 @@ public class DescribeGarminFile {
                     .append("</td><td>").append(esc(what)).append("</td></tr>");
         }
 
+        /** Asks the helper on this Mac ({@link RefreshServer}) to download the day again and publish it (DAY_STEP_JS). */
+        static final String REFRESH_BUTTON = "<button type=\"button\" class=\"refresh\" id=\"refreshDay\" title=\"Download this day again from Garmin Connect, after a change there\""
+                + " data-nl-title=\"Deze dag opnieuw ophalen uit Garmin Connect, na een aanpassing daar\" data-nl=\"⟳ Vernieuw vanuit Garmin\">⟳ Refresh from Garmin</button>";
+        static final String REFRESH_MSG = "<p class=\"note refresh-msg\" id=\"refreshMsg\" hidden></p>";
+
         void nav() {
             // Sticky bar: back to the overview, plus jumps within the page when there is more than one section.
             h.append("<nav><a class=\"home\" href=\"").append(esc(overviewHref.replace('\\', '/'))).append("\" data-day=\"").append(day.date).append("\" onclick=\"return toOverview(this)\" data-nl=\"← Overzicht\">← Overview</a>");
@@ -701,7 +706,7 @@ public class DescribeGarminFile {
             h.append("<a class=\"day-step\" id=\"prevDay\" hidden title=\"Previous day with a report (←)\" data-nl-title=\"Vorige dag met een rapport (←)\"></a>")
                     .append("<a class=\"day-step\" id=\"nextDay\" hidden title=\"Next day with a report (→)\" data-nl-title=\"Volgende dag met een rapport (→)\"></a>");
             if (day.activities.size() + (day.wellness != null ? 1 : 0) < 2) {
-                h.append("</nav>");
+                h.append(REFRESH_BUTTON).append("</nav>").append(REFRESH_MSG);
                 return;
             }
             for (int i = 0; i < day.activities.size(); i++) {
@@ -711,7 +716,7 @@ public class DescribeGarminFile {
                         .append("</a>");
             }
             if (day.wellness != null) h.append("<a href=\"#wellness\" data-nl=\"❤ Gezondheid &amp;amp; welzijn\">❤ Health &amp; wellness</a>");
-            h.append("</nav>");
+            h.append(REFRESH_BUTTON).append("</nav>").append(REFRESH_MSG);
         }
 
         // ---- activity
@@ -729,7 +734,11 @@ public class DescribeGarminFile {
                 h.append(t("Started " + from + (to == null ? "" : " – ended " + to), "Gestart " + from + (to == null ? "" : " – gestopt " + to)))
                         .append(" (").append(esc(a.zone.getId())).append(") · ");
             }
-            h.append(sportSpan(a.shownSport())).append(" · ").append(t("activity id", "activiteit-id")).append(" ").append(a.files.id).append("</p>");
+            h.append(sportSpan(a.shownSport())).append(" · ").append(t("activity id", "activiteit-id")).append(" ").append(a.files.id);
+            if (!"strava".equals(str(at(a.json, "source"))))
+                h.append(" · <a class=\"garmin-link\" href=\"https://connect.garmin.com/app/activity/").append(a.files.id())
+                        .append("\" target=\"_blank\" rel=\"noopener\">").append(t("Open in Garmin Connect ↗", "Openen in Garmin Connect ↗")).append("</a>");
+            h.append("</p>");
             if ("strava".equals(str(at(a.json, "source")))) {
                 String url = esc(str(at(a.json, "stravaUrl")));
                 h.append("<p class=\"note\">📥 ").append(t("From Strava: this activity is not in Garmin Connect. <a href=\"" + url + "\">Open it on Strava</a>.",
@@ -744,6 +753,14 @@ public class DescribeGarminFile {
                                 + other + " counts, this one is left out of every total and page.",
                         "Deze tocht is twee keer opgenomen (bv. op het horloge en de fietscomputer); alleen " + other
                                 + " telt, deze wordt nergens meegeteld.")).append("</p>");
+            }
+            String still = a.json == null ? null : StillTail.describe(a.json, a.zone != null ? a.zone : java.time.ZoneOffset.UTC);
+            if (still != null) {
+                String[] p = still.split("\\|");
+                h.append("<p class=\"note\">✂ ").append(t("Shortened: the watch kept recording for another " + p[1] + " after " + p[0]
+                                + " while lying still. Counted up to " + p[0] + ": " + p[3] + " instead of Garmin's " + p[2] + ". The downloaded files are unchanged.",
+                        "Ingekort: het horloge nam na " + p[0] + " nog " + p[1] + " op terwijl het stil lag. Geteld tot " + p[0] + ": " + p[3]
+                                + " in plaats van " + p[2] + " volgens Garmin. De gedownloade bestanden zijn ongewijzigd.")).append("</p>");
             }
             if (a.noRecordReason != null && !SportCorrection.EXCLUDED.equals(a.sport))
                 h.append("<p class=\"note\">🏁 ").append(t("Counted in the totals, but left out of the records, best efforts and segment times: " + esc(a.noRecordReason) + ".",
@@ -2034,7 +2051,7 @@ public class DescribeGarminFile {
             h.append("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">")
                     .append("<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">").append(favicon("#2563eb"))
                     .append("<title>Garmin reports · ").append(esc(accountLabel(account))).append("</title>").append(Site.HEAD)
-                    .append("<style>").append(CSS).append("</style></head><body><main>").append(Site.nav("index.html", 0));
+                    .append("<style>").append(CSS).append("</style></head><body class=\"overview\"><main>").append(Site.nav("index.html", 0));
             String label = esc(accountLabel(account));
             LocalDate today = LocalDate.now();
             String now = today.format(DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.ENGLISH)),
@@ -2219,6 +2236,10 @@ public class DescribeGarminFile {
                 Map.entry("training", "others"),
                 Map.entry("indoor_cardio", "others"),
                 Map.entry("other", "others"),
+                Map.entry("boating_v2", "others"),
+                Map.entry("boating", "others"),
+                Map.entry("motocross_v2", "others"),
+                Map.entry("motocross", "others"),
                 Map.entry("lap_swimming", "swimming"),
                 Map.entry("open_water_swimming", "swimming"));
 
@@ -3852,6 +3873,9 @@ public class DescribeGarminFile {
             @media (max-width:760px){nav:not(.site-nav){flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-top:0}nav:not(.site-nav) a{flex:none}}
             nav:not(.site-nav) a{background:var(--card);border:1px solid var(--line);border-radius:999px;padding:5px 12px;color:var(--fg);text-decoration:none;font-size:14px}
             nav:not(.site-nav) a:hover{border-color:var(--accent)}nav:not(.site-nav) a.home{font-weight:600;color:var(--accent)}
+            nav button.refresh{margin-left:auto;flex:none;font:inherit;font-size:14px;background:var(--card);border:1px solid var(--line);border-radius:999px;padding:5px 12px;color:var(--muted);cursor:pointer}
+            nav button.refresh:hover{border-color:var(--accent);color:var(--fg)}nav button.refresh:disabled{opacity:.6;cursor:progress}
+            .refresh-msg{margin:0 0 12px}.refresh-msg code{font-size:12px;user-select:all}.refresh-msg pre{margin:6px 0 0;font-size:12px;white-space:pre-wrap;max-height:9em;overflow:auto;opacity:.8}
             .site-nav{margin:0 0 14px;padding-bottom:10px;border-bottom:1px solid var(--line);--site-active-fg:var(--accent)}
             .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin:8px 0 6px}
             .tiles.sports small.subs{display:none}.tiles.sports.open small.subs{display:block}
@@ -3882,7 +3906,7 @@ public class DescribeGarminFile {
             #tip b{font-weight:650}
             .accounts{float:right;margin-top:-2px}
             section.panel.folded{display:none}.panels{margin:4px 0 8px}
-            #calChart svg{width:100%;height:auto;display:block;max-width:900px}#calChart rect.day:hover{stroke:var(--fg);stroke-width:1.5}
+            #calChart svg{height:auto;display:block;max-width:100%}#calChart text.dn{font-size:12px;text-anchor:middle;fill:var(--muted);pointer-events:none}#calChart text.dn.on{fill:#fff;font-weight:600}#calChart rect.day:hover{stroke:var(--fg);stroke-width:1.5}
             #calendar .ranges{align-items:center}#calendar .ranges a{min-width:34px;text-align:center}
             #calYear{padding:3px 8px;border:1px solid var(--line);border-radius:999px;background:var(--card);color:var(--fg);font:inherit;font-size:13px}
             html[lang=nl] #totals.filtered .tile .l::after{content:" · selectie"}
@@ -3901,6 +3925,9 @@ public class DescribeGarminFile {
             table{border-collapse:collapse;width:100%;font-size:13.5px;font-variant-numeric:tabular-nums}
             th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
             th{font-weight:600;color:var(--muted);white-space:nowrap}
+            /* The overview's month tables have 14 columns: a wider page and headings on two lines, so they fit without scrolling. */
+            body.overview main{max-width:1440px}body.overview th{white-space:normal;vertical-align:bottom}body.overview th,body.overview td{padding:6px 6px}
+            body.overview div.stack>a.act{max-width:19em;overflow:hidden;text-overflow:ellipsis}
             th.sortable{cursor:pointer;user-select:none}th.sortable:hover{color:var(--fg)}
             th[data-sort]{color:var(--fg)}th[data-sort=asc]::after{content:" ▲";font-size:10px}th[data-sort=desc]::after{content:" ▼";font-size:10px}td.num{text-align:right;white-space:nowrap}
             table.dense{font-size:12px}table.dense td,table.dense th{padding:3px 6px;white-space:nowrap}
@@ -3928,6 +3955,10 @@ public class DescribeGarminFile {
             .trendnav{margin:2px 0 8px}.trendnav[hidden]{display:none}
             .legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
             .map{height:380px;border-radius:10px;border:1px solid var(--line);margin:6px 0;z-index:0}
+            .map.big{position:fixed!important;inset:12px;height:auto;margin:0;z-index:10002;box-shadow:0 10px 40px rgba(0,0,0,.45)}
+            body.map-open{overflow:hidden}body.map-open::after{content:"";position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:10001}
+            a.map-big{display:block;width:34px;height:34px;line-height:34px;text-align:center;font-size:18px;background:#fff;color:#1d2329;
+              border:2px solid rgba(0,0,0,.2);border-radius:4px;text-decoration:none;background-clip:padding-box}a.map-big:hover{background:#f4f4f4}
             .zones{display:flex;flex-direction:column;gap:6px;margin:6px 0}
             .zone{display:grid;grid-template-columns:150px 1fr 150px;gap:10px;align-items:center;font-size:13.5px}
             .zone small{color:var(--muted)}
@@ -4018,7 +4049,7 @@ public class DescribeGarminFile {
                   if(ok){days++;n+=hit;tot+=d;dur+=t;steps+=parseFloat(r.dataset.steps||'0');recs.push.apply(recs,rowActs);}
                   r.style.display=ok?'':'none';shown=shown||ok;});
                 s.style.display=shown?'':'none';});
-              renderTrend(recs,from,to);CAL.year=null;renderCalendar(recs,to);
+              renderTrend(recs,from,to);CAL.year=null;renderCalendar(recs,from,to);
   document.getElementById('totals').classList.toggle('filtered',any);
               // Large totals rounded, like the page shows them (Overview.Totals.bigDist / bigDur).
               setTile('tDays',any?fmtInt(days):null);setTile('tActs',any?fmtInt(n):null);
@@ -4134,39 +4165,46 @@ public class DescribeGarminFile {
                   else{var e=new Date(Date.UTC(+k.slice(0,4),+k.slice(5,7),0));F.from.value=k+'-01';F.to.value=iso(e);}
                   filterRows();});});}
             // ---- calendar: one square per day of a year, coloured by the day's main sport (most time)
-            var CAL={year:null,recs:[],to:''},DAY_HREF=null;
-            function stepCal(d){CAL.year+=d;renderCalendar(CAL.recs,CAL.to);return false;}
-            function pickCal(y){CAL.year=+y;renderCalendar(CAL.recs,CAL.to);return false;}
-            function renderCalendar(recs,to){CAL.recs=recs;CAL.to=to;
+            var CAL={year:null,recs:[],from:'',to:''},DAY_HREF=null;
+            function stepCal(d){CAL.year+=d;renderCalendar(CAL.recs,CAL.from,CAL.to);return false;}
+            function pickCal(y){CAL.year=+y;renderCalendar(CAL.recs,CAL.from,CAL.to);return false;}
+            function renderCalendar(recs,from,to){CAL.recs=recs;CAL.from=from;CAL.to=to;
               var box=document.getElementById('calendar');if(!recs.length){box.hidden=true;return;}box.hidden=false;
               if(!DAY_HREF){DAY_HREF={};document.querySelectorAll('tr[data-date]').forEach(function(r){var a=r.querySelector('td a');if(a)DAY_HREF[r.dataset.date]=a.getAttribute('href');});}
               var minY=+recs.reduce(function(m,r){return r.date<m?r.date:m;},'9999').slice(0,4),maxY=+recs.reduce(function(m,r){return r.date>m?r.date:m;},'0000').slice(0,4);
-              if(CAL.year===null)CAL.year=to?Math.min(+to.slice(0,4),maxY):maxY;
-              CAL.year=Math.max(minY,Math.min(maxY,CAL.year));var Y=CAL.year;
-              var pv=document.getElementById('calPrev'),nx=document.getElementById('calNext'),sel=document.getElementById('calYear');
-              pv.style.visibility=Y>minY?'':'hidden';nx.style.visibility=Y<maxY?'':'hidden';
-              pv.textContent='‹ '+(Y-1);nx.textContent=(Y+1)+' ›';
-              pv.title=L('Previous year','Vorig jaar');nx.title=L('Next year','Volgend jaar');
-              // The menu lists the years the selection covers (newest first); years without a match are still there, greyed.
-              var has={};recs.forEach(function(r){has[r.date.slice(0,4)]=1;});
-              var opts=[];for(var yy=maxY;yy>=minY;yy--)opts.push('<option value="'+yy+'"'+(has[yy]?'':' style="color:var(--muted)"')+'>'+yy+'</option>');
-              sel.innerHTML=opts.join('');sel.value=String(Y);sel.style.display=maxY>minY?'':'none';
-              var byDay={};recs.forEach(function(r){if(+r.date.slice(0,4)!==Y)return;(byDay[r.date]=byDay[r.date]||[]).push(r);});
-              var C=14,G=3,PL=30,T=18,jan1=new Date(Date.UTC(Y,0,1)),off=(jan1.getUTCDay()+6)%7,o=[],used=[0,0,0,0,0,0];
-              var days=(Date.UTC(Y+1,0,1)-jan1)/864e5,weeks=Math.ceil((days+off)/7),W=PL+weeks*(C+G),H=T+7*(C+G);
-              o.push('<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+L('Activity calendar ','Activiteitenkalender ')+Y+'">');
-              [WDAYS[1],'',WDAYS[3],'',WDAYS[5],'',''].forEach(function(n,i){if(n)o.push('<text class="ax" x="0" y="'+(T+i*(C+G)+C-3)+'">'+n+'</text>');});
-              var active=0,streak=0,best=0,run=0;
-              for(var i=0;i<days;i++){var d=new Date(jan1.getTime()+i*864e5),k=iso(d),wk=Math.floor((i+off)/7),wd=(i+off)%7,x=PL+wk*(C+G),y=T+wd*(C+G);
-                if(d.getUTCDate()===1)o.push('<text class="ax" x="'+x+'" y="'+(T-6)+'">'+MONTHS[d.getUTCMonth()]+'</text>');
+              // A chosen period of up to a year is shown as it is (last 30 days, this month); otherwise a year at a time.
+              var span=from&&to?Math.round((utc(to)-utc(from))/864e5)+1:0,part=span>0&&span<=366,start,end,Y=null;
+              document.querySelector('#calendar .ranges').style.display=part?'none':'';
+              if(part){start=utc(from);end=utc(to);}
+              else{if(CAL.year===null)CAL.year=to?Math.min(+to.slice(0,4),maxY):maxY;
+                CAL.year=Math.max(minY,Math.min(maxY,CAL.year));Y=CAL.year;start=new Date(Date.UTC(Y,0,1));end=new Date(Date.UTC(Y,11,31));
+                var pv=document.getElementById('calPrev'),nx=document.getElementById('calNext'),sel=document.getElementById('calYear');
+                pv.style.visibility=Y>minY?'':'hidden';nx.style.visibility=Y<maxY?'':'hidden';
+                pv.textContent='‹ '+(Y-1);nx.textContent=(Y+1)+' ›';
+                pv.title=L('Previous year','Vorig jaar');nx.title=L('Next year','Volgend jaar');
+                // The menu lists the years the selection covers (newest first); years without a match are still there, greyed.
+                var has={};recs.forEach(function(r){has[r.date.slice(0,4)]=1;});
+                var opts=[];for(var yy=maxY;yy>=minY;yy--)opts.push('<option value="'+yy+'"'+(has[yy]?'':' style="color:var(--muted)"')+'>'+yy+'</option>');
+                sel.innerHTML=opts.join('');sel.value=String(Y);sel.style.display=maxY>minY?'':'none';}
+              var k0=iso(start),k1=iso(end),byDay={};recs.forEach(function(r){if(r.date<k0||r.date>k1)return;(byDay[r.date]=byDay[r.date]||[]).push(r);});
+              // Up to three months get bigger squares with the day of the month in them.
+              var days=Math.round((end-start)/864e5)+1,big=days<=93,C=big?34:14,G=big?5:3,PL=30,T=18,off=(start.getUTCDay()+6)%7,o=[],used=[0,0,0,0,0,0];
+              var weeks=Math.ceil((days+off)/7),W=PL+weeks*(C+G),H=T+7*(C+G);
+              o.push('<svg width="'+W+'" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+L('Activity calendar','Activiteitenkalender')+'">');
+              [WDAYS[1],'',WDAYS[3],'',WDAYS[5],'',''].forEach(function(n,i){if(n)o.push('<text class="ax" x="0" y="'+(T+i*(C+G)+C/2+4)+'">'+n+'</text>');});
+              var active=0,best=0,run=0;
+              for(var i=0;i<days;i++){var d=new Date(start.getTime()+i*864e5),k=iso(d),wk=Math.floor((i+off)/7),wd=(i+off)%7,x=PL+wk*(C+G),y=T+wd*(C+G);
+                if(d.getUTCDate()===1||(i===0&&d.getUTCDate()<=21))o.push('<text class="ax" x="'+x+'" y="'+(T-6)+'">'+MONTHS[d.getUTCMonth()]+'</text>');
                 var list=byDay[k],fill;
                 if(list){var t=[0,0,0,0,0,0];list.forEach(function(r){t[seriesOf(r.group)]+=r.dur||1;});var s=t.indexOf(Math.max.apply(null,t));used[s]++;
                   fill='var(--s'+(s+1)+')';active++;run++;best=Math.max(best,run);}
                 else{run=0;fill=DAY_HREF[k]?'var(--line)':'transparent';}
-                o.push('<rect class="day" data-d="'+k+'" x="'+x+'" y="'+y+'" width="'+C+'" height="'+C+'" rx="3" fill="'+fill+'"'+(fill==='transparent'?' stroke="var(--line)"':'')+'/>');}
+                o.push('<rect class="day" data-d="'+k+'" x="'+x+'" y="'+y+'" width="'+C+'" height="'+C+'" rx="'+(big?5:3)+'" fill="'+fill+'"'+(fill==='transparent'?' stroke="var(--line)"':'')+'/>');
+                if(big)o.push('<text class="dn'+(list?' on':'')+'" x="'+(x+C/2)+'" y="'+(y+C/2+4)+'">'+d.getUTCDate()+'</text>');}
               o.push('</svg>');
               var c=document.getElementById('calChart');c.innerHTML=o.join('');
-              document.getElementById('calTitle').textContent=L('Calendar ','Kalender ')+Y;
+              function day(dd){return dd.getUTCDate()+' '+MONTHS[dd.getUTCMonth()]+' '+dd.getUTCFullYear();}
+              document.getElementById('calTitle').textContent=L('Calendar ','Kalender ')+(part?day(start)+' – '+day(end):Y);
               document.getElementById('calSub').textContent=L(active+' active days · longest streak '+best+(best===1?' day':' days')+'. Coloured by the sport with the most time that day; click a day to open it.',
                 active+' actieve dagen · langste reeks '+best+(best===1?' dag':' dagen')+'. Gekleurd volgens de sport met de meeste tijd die dag; klik op een dag om hem te openen.');
               var lg=document.getElementById('calLegend');lg.innerHTML='';
@@ -4238,6 +4276,25 @@ public class DescribeGarminFile {
                   sessionStorage.setItem(KEY,JSON.stringify(b));}}catch(e){}
               if(!b||b.root!==root||!P[b.f])return;
               a.href=b.href;a.textContent='← '+L(P[b.f][0],P[b.f][1]);a.hidden=false;})();
+            // "⟳ Refresh from Garmin": the site is static, so the helper on this Mac (RefreshServer) downloads the day
+            // again, rewrites the pages and publishes them; this page follows its progress and reloads when it is done.
+            (function(){var b=document.getElementById('refreshDay'),m=document.getElementById('refreshMsg');if(!b||!m)return;
+              var H='http://127.0.0.1:8765',seg=location.pathname.split('/'),dir=null;
+              for(var i=seg.length-1;i>=0;i--)if(/^garmin(-[a-z0-9_-]+)?$/.test(seg[i])){dir=seg[i];break;}
+              if(!dir){b.hidden=true;return;}
+              var CMD='java --enable-preview -cp target/classes net.lckx.garmin.RefreshServer';
+              function say(html,log){m.innerHTML=html+(log&&log.length?'<pre></pre>':'');if(log&&log.length)m.querySelector('pre').textContent=log.join('\\n');m.hidden=false;}
+              function poll(){fetch(H+'/status',{cache:'no-store'}).then(function(r){return r.json();}).then(function(s){
+                if(s.state==='running'){say(s.step==='publish'?L('⏳ Downloaded; publishing the site…','⏳ Opgehaald; de site wordt gepubliceerd…'):L('⏳ Downloading '+s.day+' from Garmin…','⏳ '+s.day+' wordt opgehaald uit Garmin…'),s.log);setTimeout(poll,2000);return;}
+                b.disabled=false;
+                if(s.state==='done'){if(!s.deploy){say(L('✓ Done. The local pages are up to date; the site was not published (--no-deploy).','✓ Klaar. De lokale pagina\\'s zijn bijgewerkt; de site is niet gepubliceerd (--no-deploy).'));return;}
+                  say(L('✓ Done. Reloading…','✓ Klaar. De pagina wordt herladen…'));setTimeout(function(){location.reload();},1500);return;}
+                say(L('⚠ The refresh did not work. If Garmin asks to log in again, run DownloadGarminFiles once in a terminal.','⚠ Vernieuwen is mislukt. Vraagt Garmin om opnieuw in te loggen, start DownloadGarminFiles dan één keer in een terminal.'),s.log);
+              }).catch(function(){b.disabled=false;offline();});}
+              function offline(){say(L('The refresh helper is not running on this computer. Start it in the project folder with','Het vernieuw-hulpprogramma draait niet op deze computer. Start het in de projectmap met')+' <code>'+CMD+'</code>'+L(' and click again.',' en klik opnieuw.'));}
+              b.addEventListener('click',function(){b.disabled=true;say(L('⏳ Asking the helper…','⏳ Even vragen aan het hulpprogramma…'));
+                fetch(H+'/refresh?dir='+encodeURIComponent(dir)+'&day='+THIS_DAY,{method:'POST'}).then(function(r){return r.json();}).then(function(s){
+                  if(s.error){b.disabled=false;say('⚠ '+s.error);return;}poll();}).catch(function(){b.disabled=false;offline();});});})();
             // The menu's Overview link goes back to the overview's last filter too, like "← Overview".
             (function(){var a=document.querySelector('.site-nav .site-pages a');if(!a)return;a.dataset.day=THIS_DAY;
               a.addEventListener('click',function(){window.toOverview(a);});})();
@@ -4312,6 +4369,18 @@ public class DescribeGarminFile {
                   LF.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap'}).addTo(map);
                   LF.circleMarker(t[0],{radius:6,color:'#16a34a',fillOpacity:1}).addTo(map).bindTooltip('Start');
                   LF.circleMarker(t[t.length-1],{radius:6,color:'#1d2329',fillOpacity:1}).addTo(map).bindTooltip(window.LANG==='nl'?'Einde':'Finish');
+                  // ⤢ enlarges the map to the whole window (scroll to zoom there); ✕ or Escape makes it small again.
+                  var NL=window.LANG==='nl',Big=LF.Control.extend({options:{position:'topright'},onAdd:function(){
+                    var b=LF.DomUtil.create('a','map-big');b.href='#';b.setAttribute('role','button');
+                    function set(on){el.classList.toggle('big',on);document.body.classList.toggle('map-open',on);b.textContent=on?'✕':'⤢';
+                      b.title=on?(NL?'Kaart verkleinen (Esc)':'Make the map small again (Esc)'):(NL?'Kaart vergroten':'Enlarge the map');
+                      if(on)map.scrollWheelZoom.enable();else map.scrollWheelZoom.disable();
+                      map.invalidateSize({pan:false});map.fitBounds(line.getBounds(),{padding:[30,30],animate:false});}
+                    set(false);
+                    LF.DomEvent.on(b,'click',function(e){LF.DomEvent.stop(e);set(!el.classList.contains('big'));});
+                    document.addEventListener('keydown',function(e){if(e.key==='Escape'&&el.classList.contains('big'))set(false);});
+                    return b;}});
+                  map.addControl(new Big());
                 });
               } else {
                 document.querySelectorAll('.map').forEach(function(el){el.innerHTML='<p style="padding:12px">'+(window.LANG==='nl'?'De kaart heeft een internetverbinding nodig (Leaflet + OpenStreetMap).':'Map needs an internet connection (Leaflet + OpenStreetMap).')+'</p>';});

@@ -119,7 +119,7 @@ public final class Heatmap {
         Path json = gpx.resolveSibling(gpx.getFileName().toString().replaceFirst("\\.gpx$", ".json"));
         if (Files.exists(json)) {
             try {
-                Map<?, ?> j = (Map<?, ?>) DescribeGarminFile.Json.parse(Files.readString(json));
+                Map<?, ?> j = StillTail.read(json);
                 sport = str(at(j, "activityTypeDTO", "typeKey"));
                 name = str(at(j, "activityName"));
                 String start = str(at(j, "summaryDTO", "startTimeLocal"));
@@ -320,6 +320,21 @@ public final class Heatmap {
         return "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
                 + "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">" + DescribeGarminFile.favicon("#ea580c")
                 + "<title>Heatmap · " + esc(label) + "</title>" + Site.HEAD
+                + "<script>window.HMDIAG=[];(function(){function show(m){if(HMDIAG.indexOf(m)<0)HMDIAG.push(m);var d=document.getElementById('hmDiag');if(d){d.hidden=false;d.textContent='⚠ '+HMDIAG.join(' · ')}}"
+                + "window.addEventListener('error',function(e){var t=e.target,u=t&&t.tagName&&(t.src||t.href);"
+                + "show(u?'kon niet laden: '+(t.tagName=='IMG'?'kaarttegels van '+u.split('/')[2]:u):(e.message||'fout')+(e.lineno?' (regel '+e.lineno+')':''))},true);"
+                + "setTimeout(function(){var d=document.getElementById('hmDiag');if(d&&!d.hidden)show('na 20 s nog niet klaar: kaartbibliotheek '+(window.L&&window.L.map?'ok':'ontbreekt')"
+                + "+', gegevens '+(window.HEATMAP?window.HEATMAP.length+' activiteiten':'ontbreken')+', pagina '+document.readyState)},20000);"
+                // Each step is written to localStorage as it starts: when the tab freezes, the next visit says where.
+                + "var prev=null;try{prev=localStorage.getItem('garmin-hm-step')}catch(e){}"
+                + "window.hmStep=function(s){try{localStorage.setItem('garmin-hm-step',s)}catch(e){}};"
+                + "if(prev&&prev!='klaar')HMDIAG.push('vorige keer bleef de pagina hangen bij: '+prev);hmStep('gegevens laden');"
+                // The slowest step of the last visit (over 0.7 s), with the computer's processor count, shown once.
+                + "var slow=null;try{slow=JSON.parse(localStorage.getItem('garmin-hm-slow')||'null');localStorage.removeItem('garmin-hm-slow')}catch(e){}"
+                + "if(slow)HMDIAG.push('traagste stap vorige keer: '+slow.l+' '+(slow.ms/1000).toFixed(1)+' s ('+(navigator.hardwareConcurrency||'?')+' kernen'"
+                + "+(navigator.deviceMemory?', '+navigator.deviceMemory+' GB':'')+')');var worst=0;"
+                + "window.hmTime=function(l,ms){if(ms<700||ms<=worst)return;worst=ms;try{localStorage.setItem('garmin-hm-slow',JSON.stringify({l:l,ms:Math.round(ms)}))}catch(e){}};"
+                + "document.addEventListener('DOMContentLoaded',function(){if(HMDIAG.length)show(HMDIAG[0])})})();</script>"
                 + "<link rel=\"stylesheet\" href=\"https://unpkg.com/leaflet@1.9.4/dist/leaflet.css\">"
                 + "<script src=\"https://unpkg.com/leaflet@1.9.4/dist/leaflet.js\"></script>"
                 + "<style>" + DescribeGarminFile.CSS + PAGE_CSS + "</style></head><body>"
@@ -337,7 +352,7 @@ public final class Heatmap {
                 + "<label id=\"alphaLabel\"><span data-nl=\"Intensiteit\">Intensity</span> <input id=\"alpha\" type=\"range\" min=\"1\" max=\"20\" value=\"6\" oninput=\"saveAndDraw()\"></label>"
                 + "<span class=\"ranges\" id=\"bases\"><a href=\"#\" data-base=\"dark\" data-nl=\"Donkere kaart\">Dark map</a><a href=\"#\" data-base=\"light\" data-nl=\"Lichte kaart\">Light map</a></span>"
                 + "</div><div class=\"filters\" id=\"statusRow\"><span id=\"filterStatus\"></span></div><div class=\"legend\" id=\"countLegend\" hidden></div></header>"
-                + "<div id=\"map\"></div>"
+                + "<p id=\"hmDiag\" class=\"hm-diag\" data-nl=\"Kaart wordt geladen…\">Loading the map…</p><div id=\"map\"></div>"
                 + "<p class=\"hm-foot\" data-nl=\"Bijgewerkt " + updated + " uit de GPX-bestanden · klik op de kaart voor de activiteiten die daar langskwamen; "
                 + "uitgezoomd een stip per plaats (klik om in te zoomen) · activiteiten zonder GPS (binnen, zwembad) staan niet op de kaart.\">Updated " + updated
                 + " from the GPX files · click the map to list the activities that passed there; zoomed out, a dot per place (click to zoom in) · "
@@ -348,7 +363,7 @@ public final class Heatmap {
     }
 
     private static final String PAGE_CSS = """
-            html,body{height:100%}body{display:flex;flex-direction:column}
+            html,body{height:100%}body{display:flex;flex-direction:column}html{scrollbar-gutter:stable}
             header.hm{padding:12px 16px 4px;margin:0}
             .hm-top{display:flex;justify-content:space-between;align-items:flex-end;gap:12px}
             .hm-top h1{font-size:24px;margin:0 0 6px}
@@ -358,6 +373,7 @@ public final class Heatmap {
             .ranges a.off{opacity:.45}
             #filterStatus{font-variant-numeric:tabular-nums}
             input[type=range]{vertical-align:middle;width:110px}
+            .hm-diag{margin:0 16px 6px;font-size:13px;color:var(--muted,#888)}
             #map{flex:1;min-height:360px;margin:0 16px;border:1px solid var(--line);border-radius:12px;background:#0b0e11}
             #countLegend{display:flex;flex-wrap:wrap;gap:4px 14px;margin:0 0 6px;font-size:13px;color:var(--muted)}
             #countLegend[hidden]{display:none}
@@ -416,6 +432,7 @@ public final class Heatmap {
               }
               return {xy:xy,b:[x0,y0,x1,y1]};
             }
+            hmStep('gegevens verwerken');var T0=performance.now();
             (window.HEATMAP||[]).forEach(function(r){
               ACTS.push({date:r[0],time:r[1],sport:r[2],group:r[3],name:r[4],km:r[5],secs:r[6],lines:r[7].map(decode),id:r[8]});
             });
@@ -474,25 +491,58 @@ public final class Heatmap {
             function classOf(n){for(var c=CLASSES.length-1;c>0;c--)if(n>=CLASSES[c][0])return c;return 0}
             var CELL=1048576,countKey=null;
             function filterKey(){return JSON.stringify(SEL?['sel',SEL.t,SEL.n]:[ST.off,dfrom.value,dto.value])}
-            function cellKey(x,y){return Math.floor(x)*4194304+Math.floor(y)}
+            // The pass counts per cell in a hash table of typed arrays (open addressing): with a million cells a Map
+            // takes seconds and hundreds of MB on a slower computer, this a fraction of both.
+            var HX,HY,HC,HL,HM=0,HN=0;
+            function hReset(m){HM=m;HX=new Int32Array(m).fill(-1);HY=new Int32Array(m);HC=new Int32Array(m);HL=new Int32Array(m);HN=0}
+            function hFind(x,y){var i=((Math.imul(x,73856093)^Math.imul(y,19349663))>>>0)&(HM-1);
+              while(HX[i]!==-1&&(HX[i]!==x||HY[i]!==y))i=(i+1)&(HM-1);return i}
+            function hGrow(){var ox=HX,oy=HY,oc=HC,ol=HL,om=HM;hReset(om*2);
+              for(var j=0;j<om;j++)if(ox[j]!==-1){var i=hFind(ox[j],oy[j]);HX[i]=ox[j];HY[i]=oy[j];HC[i]=oc[j];HL[i]=ol[j];HN++}}
+            function hGet(x,y){var i=hFind(Math.floor(x),Math.floor(y));return HX[i]===-1?1:HC[i]}
             // Calls f(x,y) every half cell along the line, so no cell it crosses is missed.
             function walk(xy,i,f){
               var x=xy[i]*CELL,y=xy[i+1]*CELL;if(i==0){f(x,y);return}
               var px=xy[i-2]*CELL,py=xy[i-1]*CELL,n=Math.max(1,Math.ceil(Math.max(Math.abs(x-px),Math.abs(y-py))*2));
               for(var k=1;k<=n;k++)f(px+(x-px)*k/n,py+(y-py)*k/n);
             }
+            // Counted in slices of about 40 ms, so a slow computer keeps responding (the heat is shown meanwhile,
+            // with the progress in the legend). True once the counts for the current filter are ready.
+            var CJOB=null;
             function countPasses(){
-              var key=filterKey();if(key==countKey)return;countKey=key;
-              var cnt=new Map(),last=new Map(),id=0;
-              function mark(x,y){var k=cellKey(x,y);if(last.get(k)!==id){last.set(k,id);cnt.set(k,(cnt.get(k)||0)+1)}}
-              ACTS.forEach(function(act){if(!shown(act))return;id++;
-                act.lines.forEach(function(l){for(var i=0;i<l.xy.length;i+=2)walk(l.xy,i,mark)})});
-              // Each piece of a track gets the class of the typical (median) cell along it.
-              ACTS.forEach(function(act){if(!shown(act))return;
+              var key=filterKey();if(key==countKey)return true;
+              if(CJOB&&CJOB.key==key)return false;
+              var acts=ACTS.filter(shown),t0=performance.now();
+              CJOB={key:key,acts:acts,phase:0,k:0};hReset(1<<18);
+              var id=0,buf=new Int32Array(256),nb=0,job=CJOB;
+              function mark(x,y){var xi=Math.floor(x),yi=Math.floor(y),i=hFind(xi,yi);
+                if(HX[i]===-1){HX[i]=xi;HY[i]=yi;HN++;if(HN*2>HM){hGrow();i=hFind(xi,yi)}}
+                if(HL[i]!==id){HL[i]=id;HC[i]++}}
+              function push(x,y){if(nb==buf.length){var b=new Int32Array(nb*2);b.set(buf);buf=b}buf[nb++]=hGet(x,y)}
+              function one(act){
+                if(job.phase==0){id++;act.lines.forEach(function(l){for(var i=0;i<l.xy.length;i+=2)walk(l.xy,i,mark)});return}
+                // Each piece of a track gets the class of the typical (median) cell along it.
                 act.lines.forEach(function(l){var xy=l.xy,cls=l.cls||(l.cls=new Uint8Array(xy.length/2));
-                  for(var i=2;i<xy.length;i+=2){var v=[];walk(xy,i,function(x,y){v.push(cnt.get(cellKey(x,y))||1)});
-                    v.sort(function(a,b){return a-b});cls[i/2]=classOf(v[v.length>>1]);}
-                })});
+                  for(var i=2;i<xy.length;i+=2){nb=0;walk(xy,i,push);
+                    // Insertion sort: a piece crosses only a few cells.
+                    for(var p=1;p<nb;p++){var v=buf[p],q=p-1;while(q>=0&&buf[q]>v){buf[q+1]=buf[q];q--}buf[q+1]=v}
+                    cls[i/2]=classOf(buf[nb>>1]);}
+                })}
+              function step(){
+                if(CJOB!==job)return;
+                if(filterKey()!=job.key){CJOB=null;if(ST.mode=='count')draw();return}
+                var t=performance.now();
+                while(performance.now()-t<40){
+                  if(job.k>=acts.length){if(job.phase==1)break;job.phase=1;job.k=0;continue}
+                  one(acts[job.k++]);
+                }
+                var pr=document.getElementById('countProg');
+                if(job.phase==1&&job.k>=acts.length){CJOB=null;countKey=job.key;hmTime('aantal keer tellen',performance.now()-t0);
+                  if(pr)pr.textContent='';draw();return}
+                if(pr)pr.textContent=L('counting… ','tellen… ')+Math.round((job.phase*acts.length+job.k)*50/Math.max(1,acts.length))+'%';
+                setTimeout(step,0);
+              }
+              setTimeout(step,0);return false;
             }
             function legend(){
               var el=document.getElementById('countLegend'),on=ST.mode=='count';el.hidden=!on;
@@ -500,12 +550,13 @@ public final class Heatmap {
               document.querySelectorAll('#modes a').forEach(function(a){a.classList.toggle('on',a.dataset.mode==(on?'count':'heat'))});
               if(!on)return;
               el.innerHTML=L('Passed:','Gepasseerd:')+CLASSES.map(function(c,i){
-                return '<span><i style="background:'+c[2]+';height:'+(2+i)+'px"></i>'+c[1]+'</span>'}).join('');
+                return '<span><i style="background:'+c[2]+';height:'+(2+i)+'px"></i>'+c[1]+'</span>'}).join('')+'<span id="countProg"></span>';
             }
             document.getElementById('modes').onclick=function(e){
               var a=e.target.closest('a');if(!a)return;e.preventDefault();ST.mode=a.dataset.mode;store();legend();draw();
             };
             // ---- map
+            hmTime('gegevens verwerken',performance.now()-T0);hmStep('kaart opbouwen');
             map=L.map('map',{zoomAnimation:false,preferCanvas:true,worldCopyJump:false});
             // OpenStreetMap's own tiles (no key needed), grey so the heat stands out; inverted for the dark map.
             var OSM=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap'});
@@ -518,9 +569,13 @@ public final class Heatmap {
             // The heat layer lives in its own pane: above the tiles, below popups and controls.
             map.createPane('heat').style.zIndex=450;map.getPane('heat').style.pointerEvents='none';
             canvas=document.createElement('canvas');canvas.style.cssText='position:absolute;left:0;top:0';
-            map.getPane('heat').appendChild(canvas);ctx=canvas.getContext('2d');
+            map.getPane('heat').appendChild(canvas);ctx=canvas.getContext('2d',{willReadFrequently:true});
             function draw(){if(!frame)frame=requestAnimationFrame(paint)}
-            function paint(){
+            // A canvas in memory (willReadFrequently), not on the graphics card: on some Windows computers the GPU
+            // hung on these paths with hundreds of thousands of points, freezing the whole tab.
+            function paint(){var lbl='tekenen zoom '+map.getZoom()+(ST.mode=='count'?' (aantal keer)':'');hmStep(lbl);var t=performance.now();
+              paint0();hmStep('klaar');hmTime(lbl+', kaart '+canvas.width+'×'+canvas.height,performance.now()-t)}
+            function paint0(){
               frame=0;var el=map.getContainer(),dpr=window.devicePixelRatio||1,sz=map.getSize();
               if(sz.x!=el.clientWidth||sz.y!=el.clientHeight){map.invalidateSize({pan:false});sz=map.getSize()}
               if(canvas.width!=sz.x*dpr||canvas.height!=sz.y*dpr){canvas.width=sz.x*dpr;canvas.height=sz.y*dpr;canvas.style.width=sz.x+'px';canvas.style.height=sz.y+'px'}
@@ -529,31 +584,64 @@ public final class Heatmap {
               var z=map.getZoom(),scale=256*Math.pow(2,z),o=map.getPixelBounds().min;
               var vx0=o.x/scale,vy0=o.y/scale,vx1=(o.x+sz.x)/scale,vy1=(o.y+sz.y)/scale;
               var a=alpha.value/40,dark=base=='dark';
+              // Drawn pixel by pixel in plain arrays rather than with canvas strokes: Chrome's rasteriser took seconds
+              // for these hundreds of thousands of overlapping round-capped lines, a slower computer froze on them.
+              var W=canvas.width,H=canvas.height,fx=W/sz.x,fy=H/sz.y,N=W*H;bufs(N);
+              var css=z>=15?2.5:z>=13?2:z>=11?1.5:1;
+              if(ST.mode=='count'&&countPasses())paintCounts(z,scale,o,vx0,vy0,vx1,vy1,dark,W,H,fx,fy);
+              else{
+                // Per pixel: how many activities passed (each counts once, however often it crossed the pixel).
+                var cnt=B.cnt;cnt.fill(0,0,N);
+                ACTS.forEach(function(act){if(!shown(act))return;var id=++PID;
+                  rasterAct(act,scale,o,vx0,vy0,vx1,vy1,W,H,fx,fy,function(k){if(B.last[k]!==id){B.last[k]=id;if(cnt[k]<65535)cnt[k]++}})});
+                // The heat lines, and wider under them every route once: a route done once stands out from the roads.
+                var rh=Math.max(0,Math.round(css*fx/2-.5)),rb=Math.max(rh+1,Math.round((css+1.5)*fx/2-.5));
+                var heatW=dilate(cnt,B.w1,rh,W,H),baseW=dilate(cnt,B.w2,rb,W,H);
+                var lut=heatLut(dark,a),lut0=lut[0],n1=lut.length-1,px=B.px32;
+                for(var k=0;k<N;k++){var n=heatW[k];px[k]=n?lut[n>n1?n1:n]:baseW[k]?lut0:0}
+              }
+              ctx.putImageData(B.img,0,0);
               ctx.setTransform(dpr,0,0,dpr,0,0);
-              if(ST.mode=='count'){paintCounts(z,scale,o,vx0,vy0,vx1,vy1,dark);paintPlaces(z,scale,o,sz);return}
-              ctx.lineWidth=z>=15?2.5:z>=13?2:z>=11?1.5:1;ctx.lineJoin='round';ctx.lineCap='round';
-              // Adds one activity's lines in view to the current path; false when none is in view.
-              function trace(act){var any=false;
-                act.lines.forEach(function(l){
-                  var b=l.b;if(b[2]<vx0||b[0]>vx1||b[3]<vy0||b[1]>vy1)return;
-                  var xy=l.xy,px=xy[0]*scale-o.x,py=xy[1]*scale-o.y;ctx.moveTo(px,py);any=true;
-                  for(var i=2;i<xy.length;i+=2){var x=xy[i]*scale-o.x,y=xy[i+1]*scale-o.y;
-                    if(Math.abs(x-px)+Math.abs(y-py)<.7&&i<xy.length-2)continue;ctx.lineTo(x,y);px=x;py=y}
-                });return any}
-              var acts=ACTS.filter(shown);
-              // First every route once, as one path (one stroke does not add up with itself): a route done once is
-              // always visible, also far from home where nothing overlaps it.
-              ctx.globalCompositeOperation='source-over';
-              // Wider than the heat lines, so a lone route stands out from the roads on the map.
-              var lw=ctx.lineWidth;ctx.lineWidth=lw+1.5;ctx.strokeStyle=dark?'rgba(255,72,24,.5)':'rgba(205,30,20,.5)';
-              ctx.beginPath();var anyBase=false;acts.forEach(function(act){if(trace(act))anyBase=true});if(anyBase)ctx.stroke();
-              ctx.lineWidth=lw;
-              ctx.globalCompositeOperation=dark?'lighter':'source-over';
-              // Then the heat: overlapping lines add up, so often-used streets go orange, yellow, then white.
-              ctx.strokeStyle=dark?'rgba(255,72,24,'+a+')':'rgba(205,30,20,'+Math.min(1,a*.35)+')';
-              acts.forEach(function(act){ctx.beginPath();if(trace(act))ctx.stroke()});
               paintPlaces(z,scale,o,sz);
             }
+            // Reused pixel buffers, sized to the canvas.
+            var B={n:0},PID=0;
+            function bufs(n){var key=canvas.width+'x'+canvas.height;if(B.n==key)return;B.n=key;B.rows=new Uint8Array(canvas.height);B.cnt=new Uint16Array(n);B.last=new Int32Array(n);B.tmp=new Uint16Array(n);
+              B.w1=new Uint16Array(n);B.w2=new Uint16Array(n);B.img=ctx.createImageData(canvas.width,canvas.height);B.px32=new Uint32Array(B.img.data.buffer)}
+            function rgba(r,g,b,al){al=Math.max(0,Math.min(1,al));return al?((Math.round(al*255)<<24)|(Math.round(b)<<16)|(Math.round(g)<<8)|Math.round(r))>>>0:0}
+            // Colour per number of activities, as the strokes looked: on the dark map they add up (orange, yellow,
+            // white), on the light map they cover each other. Index 0 is a pixel with only the wider route line.
+            var LUTK='',LUT=null;
+            function heatLut(dark,a){var k=dark+','+a;if(k==LUTK)return LUT;LUTK=k;var n=dark?Math.ceil(10.7/a)+2:Math.ceil(4/Math.min(1,a*.35))+2,t=new Uint32Array(n);
+              for(var i=0;i<n;i++){
+                if(dark){var q=i?.5+i*a:.5,al=Math.min(1,q),R=Math.min(255,255*q),G=Math.min(255,72*q),Bl=Math.min(255,24*q);t[i]=rgba(R/al,G/al,Bl/al,al)}
+                else{var al2=1-.5*Math.pow(1-Math.min(1,a*.35),i);t[i]=rgba(205,30,20,al2)}}
+              LUT=t;return t}
+            // Calls f(pixel index) for every pixel along the activity's lines in view (clipped to the canvas).
+            function rasterAct(act,scale,o,vx0,vy0,vx1,vy1,W,H,fx,fy,f,cls){
+              act.lines.forEach(function(l){var b=l.b;if(b[2]<vx0||b[0]>vx1||b[3]<vy0||b[1]>vy1)return;
+                var xy=l.xy,c=l.cls,px=(xy[0]*scale-o.x)*fx,py=(xy[1]*scale-o.y)*fy;
+                for(var i=2;i<xy.length;i+=2){var x=(xy[i]*scale-o.x)*fx,y=(xy[i+1]*scale-o.y)*fy;
+                  if(Math.abs(x-px)+Math.abs(y-py)<.9&&i<xy.length-2)continue;
+                  seg(px,py,x,y,W,H,f,c?c[i/2]:0);px=x;py=y}
+              })}
+            // One straight piece, clipped to the canvas (Liang–Barsky), a pixel per step.
+            function seg(x0,y0,x1,y1,W,H,f,v){
+              var dx=x1-x0,dy=y1-y0,t0=0,t1=1,P=[-dx,dx,-dy,dy],Q=[x0,W-1-x0,y0,H-1-y0];
+              for(var i=0;i<4;i++){if(P[i]==0){if(Q[i]<0)return}else{var r=Q[i]/P[i];if(P[i]<0){if(r>t1)return;if(r>t0)t0=r}else{if(r<t0)return;if(r<t1)t1=r}}}
+              var ax=x0+t0*dx,ay=y0+t0*dy,bx=x0+t1*dx,by=y0+t1*dy,n=Math.max(1,Math.ceil(Math.max(Math.abs(bx-ax),Math.abs(by-ay)))),sx=(bx-ax)/n,sy=(by-ay)/n;
+              for(var j=0;j<=n;j++){f((ay+.5|0)*W+(ax+.5|0),v);ax+=sx;ay+=sy}
+            }
+            // The largest value within r pixels (a square), so one-pixel lines get their width.
+            function dilate(src,dst,r,W,H){if(r<=0){dst.set(src);return dst}var t=B.tmp,x,y,d,m,row,any,on=B.rows;
+              // Rows without any line (most of them, zoomed out) are skipped in both passes.
+              for(y=0;y<H;y++){row=y*W;any=0;for(x=0;x<W;x++)if(src[row+x]){any=1;break}on[y]=any;
+                if(!any){t.fill(0,row,row+W);continue}
+                for(x=0;x<W;x++){m=0;for(d=x-r<0?0:x-r;d<=x+r&&d<W;d++)if(src[row+d]>m)m=src[row+d];t[row+x]=m}}
+              for(y=0;y<H;y++){row=y*W;any=0;for(d=y-r<0?0:y-r;d<=y+r&&d<H;d++)if(on[d]){any=1;break}
+                if(!any){dst.fill(0,row,row+W);continue}
+                for(x=0;x<W;x++){m=0;for(d=y-r<0?0:y-r;d<=y+r&&d<H;d++)if(t[d*W+x]>m)m=t[d*W+x];dst[row+x]=m}}
+              return dst}
             // Zoomed out, a short trip far away is only a few pixels of line; a numbered dot per place shows where
             // in the world there are activities. Clicking a dot zooms in on it.
             var PLACES=[],PLACE_ZOOM=9;
@@ -639,26 +727,24 @@ public final class Heatmap {
               return d}});
             new Nav().addTo(map);
             function placeAt(p){for(var i=PLACES.length-1;i>=0;i--){var c=PLACES[i];if(Math.hypot(p.x-c.x,p.y-c.y)<=c.r+3)return c}return null}
-            // Solid lines, one colour per class; the busier classes are drawn last so they stay on top.
-            function paintCounts(z,scale,o,vx0,vy0,vx1,vy1,dark){
-              countPasses();
-              var paths=CLASSES.map(function(){return new Path2D()});
+            // Solid lines, one colour per class; where classes meet the busier one wins. On the light map a dark edge.
+            function paintCounts(z,scale,o,vx0,vy0,vx1,vy1,dark,W,H,fx,fy){
+              var N=W*H,c=B.cnt;c.fill(0,0,N);
               ACTS.forEach(function(act){if(!shown(act))return;
-                act.lines.forEach(function(l){var b=l.b;if(b[2]<vx0||b[0]>vx1||b[3]<vy0||b[1]>vy1)return;
-                  var xy=l.xy,cls=l.cls,px=xy[0]*scale-o.x,py=xy[1]*scale-o.y,pc=-1;
-                  for(var i=2;i<xy.length;i+=2){var x=xy[i]*scale-o.x,y=xy[i+1]*scale-o.y,c=cls[i/2];
-                    if(c==pc&&Math.abs(x-px)+Math.abs(y-py)<.7&&i<xy.length-2)continue;
-                    if(c!=pc)paths[c].moveTo(px,py);paths[c].lineTo(x,y);px=x;py=y;pc=c}
-                })});
-              var w=z>=15?2.5:z>=13?2:z>=11?1.5:1.2;
-              ctx.globalCompositeOperation='source-over';ctx.lineJoin='round';ctx.lineCap='round';
-              paths.forEach(function(p,c){var lw=w*.8+c*(z>=13?.4:.25);
-                if(!dark){ctx.strokeStyle='rgba(20,24,30,.55)';ctx.lineWidth=lw+1.6;ctx.stroke(p)}
-                ctx.strokeStyle=CLASSES[c][2];ctx.lineWidth=lw;ctx.stroke(p)});
+                rasterAct(act,scale,o,vx0,vy0,vx1,vy1,W,H,fx,fy,function(k,v){v++;if(v>c[k])c[k]=v})});
+              var w=z>=15?2.5:z>=13?2:z>=11?1.5:1.2,r=Math.max(0,Math.round((w+.4)*fx/2-.5));
+              var cw=dilate(c,B.w1,r,W,H),edge=dark?null:dilate(c,B.w2,r+1,W,H),px=B.px32;
+              var cols=CLASSES.map(function(k){var h=k[2];return rgba(parseInt(h.substr(1,2),16),parseInt(h.substr(3,2),16),parseInt(h.substr(5,2),16),1)}),
+                  dk=rgba(20,24,30,.55);
+              for(var k=0;k<N;k++){var v=cw[k];px[k]=v?cols[v-1]:edge&&edge[k]?dk:0}
             }
-            map.on('move zoom resize',draw);window.addEventListener('load',draw);
+            // While dragging, the drawn canvas moves along with the map; it is drawn anew once the map stands still.
+            map.on('moveend zoomend resize',draw);window.addEventListener('load',draw);
             // The map's size settles after the page layout (fonts, wrapping filters); follow it.
-            if(window.ResizeObserver)new ResizeObserver(function(){map.invalidateSize({pan:false});draw()}).observe(map.getContainer());
+            // Only on a real change of size: on Windows a scroll bar that comes and goes would otherwise redraw without end.
+            var lastSize='';
+            if(window.ResizeObserver)new ResizeObserver(function(){var el=map.getContainer(),k=el.clientWidth+'x'+el.clientHeight;
+              if(k===lastSize)return;lastSize=k;map.invalidateSize({pan:false});draw()}).observe(map.getContainer());
             // Click: the activities whose track passes within a few pixels.
             map.on('click',function(e){
               var z=map.getZoom(),scale=256*Math.pow(2,z),o=map.getPixelBounds().min,p=map.latLngToContainerPoint(e.latlng);
@@ -697,6 +783,8 @@ public final class Heatmap {
               ACTS.forEach(function(a){if(shown(a))a.lines.forEach(function(l){var b=l.b;x0=Math.min(x0,b[0]);y0=Math.min(y0,b[1]);x1=Math.max(x1,b[2]);y1=Math.max(y1,b[3])})});
               if(x1>=x0)map.fitBounds([ll(x0,y1),ll(x1,y0)],{padding:[30,30],maxZoom:14});ST.selFit=0;store()}
             map.on('moveend',function(){var c=map.getCenter();ST.view=[+c.lat.toFixed(5),+c.lng.toFixed(5),map.getZoom()];store()});
+            hmStep(ST.mode=='count'?'aantal keer tellen':'filters toepassen');
             changed();
+            if(!HMDIAG.length)document.getElementById('hmDiag').hidden=true;
             """;
 }

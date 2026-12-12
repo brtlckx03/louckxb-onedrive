@@ -169,12 +169,22 @@ final class Records {
             function yearTable(){
               pick.querySelectorAll('a').forEach(function(a){a.classList.toggle('on',a.dataset.g===SP);});
               var cs=cols.filter(function(c){return c[0].g===SP;});
-              var o=['<table class="peryear"><thead><tr><th>'+L('Year','Jaar')+'</th>'];
+              var o=['<table class="peryear"><thead><tr><th>'+L('Year','Jaar')+'</th><th class="num">'+L('activities','activiteiten')+'</th><th class="num" title="'+esc(L('Time and distance of all of them together','Tijd en afstand van allemaal samen'))+'">'+L('in total','in totaal')+'</th>'];
               cs.forEach(function(c){var h=c[0].h;o.push('<th title="'+esc(L(c[0].label,c[0].nl))+'">'+esc(L(h[1],h[3]))+'</th>');});
               o.push('</tr></thead><tbody>');
+              // How many of this sport each year; the year with the most is marked like the bests.
+              // Their time and distance together; the year with the most time is marked too.
+              var cnt={},most=0,tot={},longest=0;years.forEach(function(y){var xs=by[y].filter(function(x){return x.group===SP;});cnt[y]=xs.length;most=Math.max(most,cnt[y]);
+                var t={dur:0,dist:0};xs.forEach(function(x){t.dur+=x.dur||0;t.dist+=x.dist||0;});tot[y]=t;longest=Math.max(longest,t.dur);});
               years.forEach(function(y){var cells=cs.map(function(c){return bestOf(c[0],by[y]);});
-                if(!cells.some(function(b){return b;}))return;
-                o.push('<tr><td><b>'+y+'</b></td>');
+                // The number opens them in the overview.
+                var n=cnt[y],top=n>0&&n===most;
+                if(!n&&!cells.some(function(b){return b;}))return;
+                o.push('<tr><td><b>'+y+'</b></td><td class="num'+(top?' best':'')+'"><a href="index.html#sport='+SP+'&from='+y+'-01-01&to='+y+'-12-31" title="'
+                  +esc(L('Show them in the overview','Toon ze in het overzicht')+(top?' · '+L('the year with the most','het jaar met de meeste'):''))+'">'+n+'×</a></td>');
+                var tt=tot[y],most2=tt.dur>0&&tt.dur===longest;
+                o.push('<td class="num'+(most2?' best':'')+'"'+(most2?' title="'+esc(L('the year with the most time','het jaar met de meeste tijd'))+'"':'')+'>'
+                  +(tt.dur>0?fmtHours(tt.dur):'–')+(tt.dist>=1000?'<small>'+fmtInt(Math.round(tt.dist/1000))+' km</small>':'')+'</td>');
                 cells.forEach(function(b,i){if(!b){o.push('<td class="num muted">–</td>');return;}
                   var tx=recText(cs[i][0],b),top=b===cs[i][1];
                   o.push('<td class="num'+(top?' best':'')+'"><a href="'+esc(b.href)+'" title="'

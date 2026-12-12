@@ -184,7 +184,10 @@ public final class YearReview {
               border:1px solid rgba(var(--moon-rgb),.14);color:var(--moon);font-size:16px}
             .chips li i{width:9px;height:9px;border-radius:50%;flex:none}
             .chips li small{color:var(--dim);font-size:13px}
-            .chips li.more{color:var(--fog);background:none}
+            .chips li.more{color:var(--fog);background:none;padding:0}
+            .chips li.more button{font:inherit;color:inherit;background:none;border:1px solid rgba(var(--fog-rgb),.35);border-radius:999px;padding:8px 14px;cursor:pointer}
+            .chips li.more button:hover{border-color:var(--fog)}.chips:not(.all) li.extra{display:none}
+            .chips.all{max-height:calc(100vh - 260px);overflow:auto}
             .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:18px}
             .tiles div{border-top:1px solid rgba(var(--moon-rgb),.2);padding-top:12px}
             .tiles dt{font-size:15px;color:var(--fog)}
@@ -510,9 +513,11 @@ public final class YearReview {
                 var say=T('Places you had never started from before, beginning with <b>'+esc(fresh[0].name)+'</b> in '+m0+'.',
                     'Plekken waar je nooit eerder vertrok, te beginnen met <b>'+esc(fresh[0].name)+'</b> in '+m0+'.')
                   +(fresh.length>1&&far.n>1?T(' You liked '+esc(far.name)+': '+many(far.n,'visit')+'.',' '+esc(far.name)+' beviel je: '+many(far.n,'visit')+'.'):'');
-                var shown=fresh.slice(0,16),chips=shown.map(function(p){return '<li><i style="background:'+COLOR[p.c]+'"></i>'+esc(p.name)+' <small>'
+                // The first 16; "and N more" shows the rest (a button, so the story does not move on).
+                var SHOW=16,chips=fresh.map(function(p,i){return '<li'+(i>=SHOW?' class="extra"':'')+'><i style="background:'+COLOR[p.c]+'"></i>'+esc(p.name)+' <small>'
                   +(+p.date.slice(8,10))+' '+MON[+p.date.slice(5,7)-1]+'</small></li>'}).join('')
-                  +(fresh.length>shown.length?'<li class="more">'+T('and '+(fresh.length-shown.length)+' more','en nog '+(fresh.length-shown.length))+'</li>':'');
+                  +(fresh.length>SHOW?'<li class="more"><button type="button" onclick="this.parentNode.parentNode.classList.add(&quot;all&quot;);this.parentNode.remove()">'
+                    +T('and '+(fresh.length-SHOW)+' more','en nog '+(fresh.length-SHOW))+'</button></li>':'');
                 cards.push({c:'ride',label:T('New places','Nieuwe plekken'),fact:[T('New places','Nieuwe plekken'),fresh.length],
                   html:words(T('New on the map','Nieuw op de kaart'),fresh.length,noun(fresh.length,'place'),say)
                   +'<div class="vis"><ul class="chips">'+chips+'</ul></div>'})})();

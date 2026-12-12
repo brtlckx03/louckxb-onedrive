@@ -138,7 +138,7 @@ public final class Together {
 
     private static Act readAct(Path json, String key, long mtime, String date, long id) {
         try {
-            Map<?, ?> j = (Map<?, ?>) DescribeGarminFile.Json.parse(Files.readString(json));
+            Map<?, ?> j = StillTail.read(json);
             String gmt = str(at(j, "summaryDTO", "startTimeGMT")), local = str(at(j, "summaryDTO", "startTimeLocal"));
             double secs = numOr(at(j, "summaryDTO", "duration"), 0), metres = numOr(at(j, "summaryDTO", "distance"), 0);
             if (gmt.length() < 19 || secs <= 0) return null;

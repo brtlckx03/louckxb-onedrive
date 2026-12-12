@@ -219,7 +219,7 @@ public final class Segments {
         double metres = 0, secs = 0;
         Path json = jsonOf(gpx);
         if (Files.exists(json)) {
-            Map<?, ?> j = (Map<?, ?>) DescribeGarminFile.Json.parse(Files.readString(json));
+            Map<?, ?> j = StillTail.read(json);
             type = str(at(j, "activityTypeDTO", "typeKey"));
             name = str(at(j, "activityName"));
             String start = str(at(j, "summaryDTO", "startTimeLocal"));

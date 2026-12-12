@@ -139,7 +139,7 @@ public final class BestEfforts {
     // ---- reading -------------------------------------------------------------------------------------------
 
     private static Act load(Path json, String date, String id, long mtime) throws IOException {
-        Map<?, ?> j = (Map<?, ?>) DescribeGarminFile.Json.parse(Files.readString(json));
+        Map<?, ?> j = StillTail.read(json);
         String type = str(at(j, "activityTypeDTO", "typeKey"));
         String name = clean(str(at(j, "activityName")));
         String startLocal = str(at(j, "summaryDTO", "startTimeLocal"));

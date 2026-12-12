@@ -261,7 +261,7 @@ final class Duplicates {
 
     private static Rec load(Path json, long id, long mtime, boolean strava) {
         try {
-            Object j = DescribeGarminFile.Json.parse(Files.readString(json, StandardCharsets.UTF_8));
+            Object j = StillTail.read(json);
             String gmt = str(at(j, "summaryDTO", "startTimeGMT"));
             long start = gmt.length() >= 19 ? LocalDateTime.parse(gmt.substring(0, 19)).toEpochSecond(ZoneOffset.UTC) : 0;
             boolean gps = Files.exists(json.resolveSibling(json.getFileName().toString().replaceFirst("\\.json$", ".gpx")));

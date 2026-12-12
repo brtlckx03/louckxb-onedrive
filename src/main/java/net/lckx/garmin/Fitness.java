@@ -165,7 +165,7 @@ public final class Fitness {
     // ---- reading -------------------------------------------------------------------------------------------
 
     private static Act loadActivity(Path p, String date, String id, long mtime) throws IOException {
-        if (!(DescribeGarminFile.Json.parse(Files.readString(p, StandardCharsets.UTF_8)) instanceof Map<?, ?> j)) return null;
+        if (!(StillTail.read(p) instanceof Map<?, ?> j)) return null;
         Object s = j.get("summaryDTO");
         String type = str(at(j, "activityTypeDTO", "typeKey"));
         if (type.isEmpty()) return null;
