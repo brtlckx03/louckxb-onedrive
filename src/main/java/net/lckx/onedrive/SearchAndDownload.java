@@ -1,6 +1,7 @@
 package net.lckx.onedrive;
 
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
@@ -11,8 +12,8 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.security.SecureRandom;
-import java.security.cert.X509Certificate;
+import java.security.KeyStore;
+import java.security.cert.CertificateFactory;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -20,7 +21,7 @@ import java.util.Map;
 import java.util.Scanner;
 import java.util.regex.Pattern;
 import javax.net.ssl.SSLContext;
-import javax.net.ssl.TrustManager;
+import javax.net.ssl.TrustManagerFactory;
 import javax.net.ssl.X509TrustManager;
 
 /**
@@ -40,7 +41,7 @@ public class SearchAndDownload {
     private static final Path DOWNLOAD_BASE = Path.of(System.getProperty("user.home"), "Downloads", "OneDrive");
 
     void main() throws Exception {
-        var client = trustAllHttpClient();
+        var client = newHttpClient();
         var scanner = new Scanner(System.in);
 
         // Step 1: Authenticate (try cached token first, fall back to device code flow)
@@ -440,16 +441,37 @@ public class SearchAndDownload {
         return all;
     }
 
-    /** Returns an HttpClient that trusts all certificates (needed for Microsoft CDN download URLs). */
-    HttpClient trustAllHttpClient() throws Exception {
-        var trustAll = new X509TrustManager() {
-            public void checkClientTrusted(X509Certificate[] chain, String authType) {}
-            public void checkServerTrusted(X509Certificate[] chain, String authType) {}
-            public X509Certificate[] getAcceptedIssuers() { return new X509Certificate[0]; }
-        };
-        var sslContext = SSLContext.getInstance("TLS");
-        sslContext.init(null, new TrustManager[]{trustAll}, new SecureRandom());
-        return HttpClient.newBuilder().sslContext(sslContext).build();
+    /**
+     * HttpClient that trusts the JDK's default CAs plus the certificates in the macOS System keychain.
+     * Needed behind TLS-inspecting proxies (e.g. Zscaler) whose root CA is installed in macOS but not
+     * in the JDK truststore — Zscaler intercepts the OneDrive content hosts (my.microsoftpersonalcontent.com)
+     * used for upload sessions and downloads, but not graph.microsoft.com.
+     */
+    HttpClient newHttpClient() {
+        if (!System.getProperty("os.name", "").toLowerCase().contains("mac")) return HttpClient.newHttpClient();
+        try {
+            var tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+            tmf.init((KeyStore) null);
+            var ks = KeyStore.getInstance(KeyStore.getDefaultType());
+            ks.load(null);
+            int i = 0;
+            for (var tm : tmf.getTrustManagers())
+                if (tm instanceof X509TrustManager x509)
+                    for (var cert : x509.getAcceptedIssuers()) ks.setCertificateEntry("jdk-" + i++, cert);
+            var proc = new ProcessBuilder("security", "find-certificate", "-a", "-p",
+                    "/Library/Keychains/System.keychain").start();
+            byte[] pem = proc.getInputStream().readAllBytes();
+            proc.waitFor();
+            for (var cert : CertificateFactory.getInstance("X.509").generateCertificates(new ByteArrayInputStream(pem)))
+                ks.setCertificateEntry("macos-" + i++, cert);
+            tmf.init(ks);
+            var ctx = SSLContext.getInstance("TLS");
+            ctx.init(null, tmf.getTrustManagers(), null);
+            return HttpClient.newBuilder().sslContext(ctx).build();
+        } catch (Exception e) {
+            System.out.println("⚠️  Could not load macOS keychain certificates, using JDK defaults: " + e.getMessage());
+            return HttpClient.newHttpClient();
+        }
     }
 
 

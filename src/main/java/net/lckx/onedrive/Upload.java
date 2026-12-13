@@ -1,6 +1,7 @@
 package net.lckx.onedrive;
 
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
@@ -9,6 +10,8 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.security.KeyStore;
+import java.security.cert.CertificateFactory;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -18,6 +21,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Scanner;
 import java.util.regex.Pattern;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.TrustManagerFactory;
+import javax.net.ssl.X509TrustManager;
 
 /**
  * Uploads a local folder to OneDrive using the Microsoft Graph API.
@@ -45,7 +51,7 @@ public class Upload {
     private static final Path ARCHIVE_BASE = Path.of("/Users/louckxb/Downloads/OneDrive");
 
     void main() throws Exception {
-        var client = HttpClient.newHttpClient();
+        var client = newHttpClient();
         var scanner = new Scanner(System.in);
 
         // Step 1: Authenticate with read-write scope
@@ -89,11 +95,18 @@ public class Upload {
 
             // Upload
             long startTime = System.currentTimeMillis();
-            int[] counters = {0, allFiles.size()}; // [done, total]
+            int[] counters = {0, allFiles.size(), 0}; // [done, total, failed]
             long[] totalBytes = {0};
             uploadFolder(client, accessToken, localFolder, remotePath, startTime, counters, totalBytes);
 
             long elapsed = System.currentTimeMillis() - startTime;
+            if (counters[2] > 0) {
+                System.out.printf("%n  ⚠️  Upload finished with %d FAILED of %d files (%s uploaded) in %s%n",
+                        counters[2], counters[1], formatSize(totalBytes[0]), formatDuration(elapsed));
+                System.out.println("  Local folder NOT archived — fix the problem and upload again (existing files are skipped).");
+                System.out.println();
+                continue;
+            }
             System.out.printf("%n  ✅ Upload complete — %d files (%s) in %s%n",
                     counters[0], formatSize(totalBytes[0]), formatDuration(elapsed));
 
@@ -116,12 +129,19 @@ public class Upload {
 
     // --- Upload logic ---
 
+    /** macOS metadata files that should never be uploaded. */
+    boolean isJunk(Path entry) {
+        String name = entry.getFileName().toString();
+        return name.equals(".DS_Store") || name.startsWith("._");
+    }
+
     /**
      * Recursively collects all files under a directory.
      */
     void collectFiles(Path dir, List<Path> result) throws IOException {
         try (var stream = Files.list(dir)) {
             for (Path entry : stream.sorted().toList()) {
+                if (isJunk(entry)) continue;
                 if (Files.isDirectory(entry)) collectFiles(entry, result);
                 else result.add(entry);
             }
@@ -138,6 +158,7 @@ public class Upload {
 
         try (var stream = Files.list(localDir)) {
             for (Path entry : stream.sorted().toList()) {
+                if (isJunk(entry)) continue;
                 String name = entry.getFileName().toString();
                 String entryRemotePath = remotePath + "/" + name;
 
@@ -169,6 +190,7 @@ public class Upload {
                         totalBytes[0] += fileSize;
                         System.out.println(" ✓");
                     } catch (Exception e) {
+                        counters[2]++;
                         System.out.println(" ❌ " + e.getMessage());
                     }
                 }
@@ -273,6 +295,39 @@ public class Upload {
     }
 
     // --- Helpers ---
+
+    /**
+     * HttpClient that trusts the JDK's default CAs plus the certificates in the macOS System keychain.
+     * Needed behind TLS-inspecting proxies (e.g. Zscaler) whose root CA is installed in macOS but not
+     * in the JDK truststore — Zscaler intercepts the OneDrive content hosts (my.microsoftpersonalcontent.com)
+     * used for upload sessions and downloads, but not graph.microsoft.com.
+     */
+    HttpClient newHttpClient() {
+        if (!System.getProperty("os.name", "").toLowerCase().contains("mac")) return HttpClient.newHttpClient();
+        try {
+            var tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+            tmf.init((KeyStore) null);
+            var ks = KeyStore.getInstance(KeyStore.getDefaultType());
+            ks.load(null);
+            int i = 0;
+            for (var tm : tmf.getTrustManagers())
+                if (tm instanceof X509TrustManager x509)
+                    for (var cert : x509.getAcceptedIssuers()) ks.setCertificateEntry("jdk-" + i++, cert);
+            var proc = new ProcessBuilder("security", "find-certificate", "-a", "-p",
+                    "/Library/Keychains/System.keychain").start();
+            byte[] pem = proc.getInputStream().readAllBytes();
+            proc.waitFor();
+            for (var cert : CertificateFactory.getInstance("X.509").generateCertificates(new ByteArrayInputStream(pem)))
+                ks.setCertificateEntry("macos-" + i++, cert);
+            tmf.init(ks);
+            var ctx = SSLContext.getInstance("TLS");
+            ctx.init(null, tmf.getTrustManagers(), null);
+            return HttpClient.newBuilder().sslContext(ctx).build();
+        } catch (Exception e) {
+            System.out.println("⚠️  Could not load macOS keychain certificates, using JDK defaults: " + e.getMessage());
+            return HttpClient.newHttpClient();
+        }
+    }
 
     /**
      * URL-encodes each path segment individually, preserving '/' as separator.
