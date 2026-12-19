@@ -14,13 +14,14 @@ import java.util.stream.Stream;
  * Downloads every account (garmin, garmin-NAME folders) in one go: {@link DownloadGarminFiles} once per account, each
  * from the last day it already has (that day again, it may have been incomplete) up to today.
  *
- * <p>Usage: {@code DownloadAllAccounts [--since YYYY-MM-DD] [--until YYYY-MM-DD] [ACCOUNT …]}; without account names
+ * <p>Usage: {@code DownloadAllAccounts [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--no-deploy] [ACCOUNT …]}; without account names
  * every account with a folder is downloaded, the main account first. Run it from the project folder, like the others.
  *
  * <p>Each account runs in its own Java process, because DownloadGarminFiles keeps the login (token, cookies) and the
  * page caches per process. Logins are as before: ~/.garmin-token(-NAME), ~/.garmin-credentials(-NAME) or the prompt.
  * Afterwards the pages of the accounts downloaded first are rebuilt, so their "Together" pages see the later ones'
- * new activities too.
+ * new activities too. Then the site is published ({@link PublishSite} {@code --deploy}), unless {@code --no-deploy}
+ * is given or no account was downloaded.
  */
 final class DownloadAllAccounts {
     private static final Pattern DAY_FILE = Pattern.compile("(\\d{4}-\\d{2}-\\d{2})[_.-].*");
@@ -29,13 +30,15 @@ final class DownloadAllAccounts {
 
     static void main(String[] args) throws Exception {
         LocalDate since = null, until = null;
+        boolean deploy = true;
         List<String> accounts = new ArrayList<>();
         for (int i = 0; i < args.length; i++) {
             switch (args[i]) {
                 case "--since" -> since = LocalDate.parse(args[++i]);
                 case "--until" -> until = LocalDate.parse(args[++i]);
+                case "--no-deploy" -> deploy = false;
                 case "-h", "--help" -> {
-                    System.out.println("Usage: DownloadAllAccounts [--since YYYY-MM-DD] [--until YYYY-MM-DD] [ACCOUNT …]");
+                    System.out.println("Usage: DownloadAllAccounts [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--no-deploy] [ACCOUNT …]");
                     return;
                 }
                 default -> accounts.add(args[i].toLowerCase(java.util.Locale.ROOT));
@@ -64,6 +67,11 @@ final class DownloadAllAccounts {
                 System.out.printf("%n=== %s: pages again, with the other accounts' new data ===%n", DescribeGarminFile.accountLabelOf(other));
                 if (run("net.lckx.garmin.DescribeGarminFile", "--pages", "--account", other) != 0) failed.add(other + " (pages)");
             }
+        }
+        // Published also when one account failed: the others' new days should not wait for it.
+        if (deploy && !done.isEmpty()) {
+            System.out.printf("%n=== Publishing the site ===%n");
+            if (run("net.lckx.garmin.PublishSite", "--deploy") != 0) failed.add("publishing the site");
         }
         System.out.println();
         System.out.println(failed.isEmpty() ? "All accounts done: " + String.join(", ", done) : "Failed: " + String.join(", ", failed));
