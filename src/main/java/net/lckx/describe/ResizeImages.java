@@ -51,7 +51,7 @@ public class ResizeImages {
         }
     }
 
-    int run(String[] args) {
+    public int run(String[] args) {
         Scanner interactiveInput = null;
         try {
             Options options = parseOptions(args);

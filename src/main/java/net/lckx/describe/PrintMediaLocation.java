@@ -1012,13 +1012,20 @@ public class PrintMediaLocation {
             tail = matcher.group(2).replaceFirst("^[\\s_\\-]+", "").strip();
         }
 
-        StringBuilder sb = new StringBuilder(head);
+        StringBuilder location = new StringBuilder();
         for (String part : parts) {
             String cleaned = toFilenamePart(part);
             if (!cleaned.isBlank()) {
-                sb.append('_').append(cleaned);
+                location.append('_').append(cleaned);
             }
         }
+        // Already renamed earlier (location directly after the timestamp): leave it alone
+        String locationTail = location.length() > 0 ? location.substring(1) : "";
+        if (!locationTail.isEmpty() && (tail.equals(locationTail) || tail.startsWith(locationTail + "_"))) {
+            return name;
+        }
+
+        StringBuilder sb = new StringBuilder(head).append(location);
         if (!tail.isEmpty()) {
             sb.append('_').append(tail);
         }

@@ -40,7 +40,7 @@ public class AddFilenamesWithLocation {
         }
     }
 
-    int run(String[] args) {
+    public int run(String[] args) {
         Scanner interactiveInput = null;
         try {
             Options options = parseOptions(args);

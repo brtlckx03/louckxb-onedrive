@@ -80,4 +80,13 @@ class ResizeVideosTest {
         assertFalse(found.contains(c));
         assertFalse(found.contains(d));
     }
+
+    @Test
+    void needsReencode_highBitratePhone720pVideos() {
+        ResizeVideos.Dim hd = new ResizeVideos.Dim(1280, 720);
+        assertTrue(ResizeVideos.needsReencode(hd, 11_964_988L));   // Samsung 720p at ~12 Mbit/s
+        assertFalse(ResizeVideos.needsReencode(hd, 3_790_538L));   // Pixel 720p, already efficient
+        assertFalse(ResizeVideos.needsReencode(hd, 7_400_000L));   // our own CRF 23 output: not again
+        assertFalse(ResizeVideos.needsReencode(hd, 0L));           // unknown bitrate: leave alone
+    }
 }

@@ -47,7 +47,7 @@ public class Upload {
     // 5 MB chunks — must be a multiple of 320 KiB per Graph API requirement
     private static final int CHUNK_SIZE = 5 * 1024 * 1024;
     private static final long SMALL_FILE = 4 * 1024 * 1024; // files below this use simple PUT
-    private static final Path DEFAULT_CAMERA = Path.of("/Users/louckxb/Downloads/Camera");
+    static final Path DEFAULT_CAMERA = Path.of("/Users/louckxb/Downloads/Camera");
     private static final Path ARCHIVE_BASE = Path.of("/Users/louckxb/Downloads/OneDrive");
 
     void main() throws Exception {
@@ -75,9 +75,7 @@ public class Upload {
             }
 
             // Ask for OneDrive destination
-            String folderName = localFolder.getFileName().toString();
-            String prefix = folderName.length() >= 4 ? folderName.substring(0, 4) : "";
-            String suggestedRemote = prefix.matches("\\d{4}") ? prefix + "/" + folderName : folderName;
+            String suggestedRemote = suggestRemotePath(localFolder);
             System.out.printf("OneDrive destination [%s]: ", suggestedRemote);
             String remoteInput = unquote(scanner.nextLine().trim());
             String remotePath = remoteInput.isEmpty() ? suggestedRemote : remoteInput;
@@ -93,41 +91,58 @@ public class Upload {
             String confirm = scanner.nextLine().trim();
             if (!confirm.isEmpty() && !confirm.equalsIgnoreCase("y")) continue;
 
-            // Upload
-            long startTime = System.currentTimeMillis();
-            int[] counters = {0, allFiles.size(), 0}; // [done, total, failed]
-            long[] totalBytes = {0};
-            uploadFolder(client, accessToken, localFolder, remotePath, startTime, counters, totalBytes);
-
-            long elapsed = System.currentTimeMillis() - startTime;
-            if (counters[2] > 0) {
-                System.out.printf("%n  ⚠️  Upload finished with %d FAILED of %d files (%s uploaded) in %s%n",
-                        counters[2], counters[1], formatSize(totalBytes[0]), formatDuration(elapsed));
-                System.out.println("  Local folder NOT archived — fix the problem and upload again (existing files are skipped).");
-                System.out.println();
-                continue;
-            }
-            System.out.printf("%n  ✅ Upload complete — %d files (%s) in %s%n",
-                    counters[0], formatSize(totalBytes[0]), formatDuration(elapsed));
-
-            // Move the uploaded folder to the local archive
-            String folderNameStr = localFolder.getFileName().toString();
-            String yearPrefix = folderNameStr.length() >= 4 ? folderNameStr.substring(0, 4) : "";
-            Path archiveDir = yearPrefix.matches("\\d{4}") ? ARCHIVE_BASE.resolve(yearPrefix) : ARCHIVE_BASE;
-            Path archiveTarget = archiveDir.resolve(localFolder.getFileName());
-            Files.createDirectories(archiveDir);
-            if (Files.exists(archiveTarget)) {
-                System.out.printf("  ⚠️  Archive target already exists, skipping move: %s%n", archiveTarget);
-            } else {
-                Files.move(localFolder, archiveTarget);
-                System.out.printf("  📦 Moved to: %s%n", archiveTarget);
-            }
-
+            uploadAndArchive(client, accessToken, localFolder, remotePath);
             System.out.println();
         }
     }
 
     // --- Upload logic ---
+
+    /** Default OneDrive destination: "yyyy/<folder>" when the folder name starts with a year. */
+    static String suggestRemotePath(Path localFolder) {
+        String folderName = localFolder.getFileName().toString();
+        String prefix = folderName.length() >= 4 ? folderName.substring(0, 4) : "";
+        return prefix.matches("\\d{4}") ? prefix + "/" + folderName : folderName;
+    }
+
+    /**
+     * Uploads a local folder and, only if every file succeeded, moves it into the local archive.
+     *
+     * @return true when all files are on OneDrive (uploaded now or already there)
+     */
+    boolean uploadAndArchive(HttpClient client, String accessToken, Path localFolder, String remotePath) throws Exception {
+        List<Path> allFiles = new ArrayList<>();
+        collectFiles(localFolder, allFiles);
+
+        long startTime = System.currentTimeMillis();
+        int[] counters = {0, allFiles.size(), 0}; // [done, total, failed]
+        long[] totalBytes = {0};
+        uploadFolder(client, accessToken, localFolder, remotePath, startTime, counters, totalBytes);
+
+        long elapsed = System.currentTimeMillis() - startTime;
+        if (counters[2] > 0) {
+            System.out.printf("%n  ⚠️  Upload finished with %d FAILED of %d files (%s uploaded) in %s%n",
+                    counters[2], counters[1], formatSize(totalBytes[0]), formatDuration(elapsed));
+            System.out.println("  Local folder NOT archived — fix the problem and upload again (existing files are skipped).");
+            return false;
+        }
+        System.out.printf("%n  ✅ Upload complete — %d files (%s) in %s%n",
+                counters[0], formatSize(totalBytes[0]), formatDuration(elapsed));
+
+        // Move the uploaded folder to the local archive
+        String folderNameStr = localFolder.getFileName().toString();
+        String yearPrefix = folderNameStr.length() >= 4 ? folderNameStr.substring(0, 4) : "";
+        Path archiveDir = yearPrefix.matches("\\d{4}") ? ARCHIVE_BASE.resolve(yearPrefix) : ARCHIVE_BASE;
+        Path archiveTarget = archiveDir.resolve(localFolder.getFileName());
+        Files.createDirectories(archiveDir);
+        if (Files.exists(archiveTarget)) {
+            System.out.printf("  ⚠️  Archive target already exists, skipping move: %s%n", archiveTarget);
+        } else {
+            Files.move(localFolder, archiveTarget);
+            System.out.printf("  📦 Moved to: %s%n", archiveTarget);
+        }
+        return true;
+    }
 
     /** macOS metadata files that should never be uploaded. */
     boolean isJunk(Path entry) {

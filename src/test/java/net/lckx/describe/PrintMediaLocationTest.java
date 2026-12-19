@@ -133,6 +133,16 @@ class PrintMediaLocationTest {
     }
 
     @Test
+    void suggestFilename_isIdempotentForAlreadyRenamedFiles() {
+        java.util.List<String> parts = java.util.List.of("Wavre", "Limal", "Boulevard de l'Europe");
+
+        assertEquals("20260805_105742_Wavre_Limal_Boulevard-de-l'Europe.jpg",
+                PrintMediaLocation.suggestFilename(Path.of("20260805_105742_Wavre_Limal_Boulevard-de-l'Europe.jpg"), parts));
+        assertEquals("20260805_181646_Wavre_Limal_Boulevard-de-l'Europe_(0).jpg",
+                PrintMediaLocation.suggestFilename(Path.of("20260805_181646_Wavre_Limal_Boulevard-de-l'Europe_(0).jpg"), parts));
+    }
+
+    @Test
     void suggestFilename_leavesNonTimestampStemsUntouchedAtFront() {
         Path original = Path.of("DSC00676.JPG");
         java.util.List<String> parts = java.util.List.of("Sint-Pieters-Leeuw", "Jan Vanderstraetenstraat");

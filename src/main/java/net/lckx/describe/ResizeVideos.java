@@ -35,6 +35,14 @@ public class ResizeVideos {
     static final String DEFAULT_PRESET = "720p";
     static final int MIN_LONG_SIDE = 320;
     static final int MAX_LONG_SIDE = 8_000;
+    /**
+     * Videos already at (or below) the target size are still re-encoded when their bitrate is above this,
+     * in bits per pixel per second. Samsung 720p phone clips are ~13 (12 Mbit/s), Pixel clips ~5, and our
+     * own CRF 23 output ~8 — so a second run does not re-encode again.
+     */
+    static final double MAX_BITS_PER_PIXEL = 10.0;
+    /** A re-encode that saves less than this fraction is discarded and the original kept. */
+    static final double MIN_SAVING = 0.15;
     static final int DEFAULT_CRF = 23;
     static final int MIN_CRF = 15;
     static final int MAX_CRF = 32;
@@ -48,7 +56,7 @@ public class ResizeVideos {
         }
     }
 
-    int run(String[] args) {
+    public int run(String[] args) {
         Scanner interactiveInput = null;
         try {
             Options options = parseOptions(args);
@@ -131,12 +139,19 @@ public class ResizeVideos {
                     continue;
                 }
                 int longSide = Math.max(dims.width(), dims.height());
+                long originalSize = Files.size(video);
                 if (longSide <= options.longSide()) {
-                    skips.add(new Skip(video, "already " + dims.width() + "x" + dims.height()
-                            + ", long side " + longSide + " ≤ target " + options.longSide()));
+                    long bitrate = probeVideoBitrate(options.ffprobe(), video);
+                    if (needsReencode(dims, bitrate)) {
+                        // Right size but wastefully high bitrate: re-encode at the same dimensions
+                        plans.add(new Plan(video, resolveTarget(video, options), dims, dims, originalSize));
+                    } else {
+                        skips.add(new Skip(video, "already " + dims.width() + "x" + dims.height()
+                                + ", long side " + longSide + " ≤ target " + options.longSide()
+                                + (bitrate > 0 ? String.format(Locale.ROOT, ", %.1f Mbit/s", bitrate / 1e6) : "")));
+                    }
                     continue;
                 }
-                long originalSize = Files.size(video);
                 double scale = (double) options.longSide() / longSide;
                 int newW = Math.max(2, roundEven((int) Math.round(dims.width() * scale)));
                 int newH = Math.max(2, roundEven((int) Math.round(dims.height() * scale)));
@@ -154,12 +169,13 @@ public class ResizeVideos {
             System.out.println();
             System.out.println("Planned resizes:");
             for (Plan p : plans) {
-                System.out.println(String.format(Locale.ROOT, "  %s  (%dx%d, %.2f MB)  →  %s  (%dx%d)",
+                System.out.println(String.format(Locale.ROOT, "  %s  (%dx%d, %.2f MB)  →  %s  (%dx%d%s)",
                         p.source().getFileName(),
                         p.originalDims().width(), p.originalDims().height(),
                         p.originalBytes() / 1024.0 / 1024.0,
                         p.target().getFileName(),
-                        p.newDims().width(), p.newDims().height()));
+                        p.newDims().width(), p.newDims().height(),
+                        p.reencodeOnly() ? ", re-encode: bitrate too high" : ""));
             }
         }
         if (!skips.isEmpty()) {
@@ -207,7 +223,14 @@ public class ResizeVideos {
             System.out.print("  " + plan.source().getFileName() + " ... ");
             System.out.flush();
             try {
-                runFfmpeg(plan.source(), tmp, plan.newDims(), options);
+                runFfmpeg(plan.source(), tmp, plan.newDims(), !plan.reencodeOnly(), options);
+                long encodedSize = Files.size(tmp);
+                if (plan.target().equals(plan.source()) && encodedSize > plan.originalBytes() * (1 - MIN_SAVING)) {
+                    Files.delete(tmp);
+                    System.out.println(String.format(Locale.ROOT, "kept original (re-encode %.2f MB → %.2f MB saves too little)",
+                            plan.originalBytes() / 1024.0 / 1024.0, encodedSize / 1024.0 / 1024.0));
+                    continue;
+                }
                 if (options.outputMode() == OutputMode.REPLACE_KEEP_ORIGINAL) {
                     Path originalsDir = plan.source().getParent().resolve(options.originalsSubfolder());
                     Files.createDirectories(originalsDir);
@@ -230,7 +253,7 @@ public class ResizeVideos {
         return applied;
     }
 
-    private static void runFfmpeg(Path source, Path target, Dim newDims, Options options)
+    private static void runFfmpeg(Path source, Path target, Dim newDims, boolean scale, Options options)
             throws IOException, InterruptedException {
         List<String> cmd = new ArrayList<>();
         cmd.add(options.ffmpeg());
@@ -240,8 +263,10 @@ public class ResizeVideos {
         cmd.add("-y");
         cmd.add("-i");
         cmd.add(source.toString());
-        cmd.add("-vf");
-        cmd.add("scale=" + newDims.width() + ":" + newDims.height());
+        if (scale) { // otherwise keep dimensions, only re-encode
+            cmd.add("-vf");
+            cmd.add("scale=" + newDims.width() + ":" + newDims.height());
+        }
         if (options.hardwareAcceleration()) {
             cmd.add("-c:v");
             cmd.add("h264_videotoolbox");
@@ -280,6 +305,39 @@ public class ResizeVideos {
             throw new IOException("ffmpeg exit code " + process.exitValue()
                     + (msg.isEmpty() ? "" : ": " + msg.substring(0, Math.min(300, msg.length()))));
         }
+    }
+
+    /** True when a video's bitrate is far higher than its resolution needs (see MAX_BITS_PER_PIXEL). */
+    static boolean needsReencode(Dim dims, long bitsPerSecond) {
+        long pixels = (long) dims.width() * dims.height();
+        return pixels > 0 && bitsPerSecond > 0 && (double) bitsPerSecond / pixels > MAX_BITS_PER_PIXEL;
+    }
+
+    /** Video stream bitrate in bit/s (falls back to the container bitrate), or 0 when unknown. */
+    static long probeVideoBitrate(String ffprobe, Path video) throws IOException, InterruptedException {
+        Process process = new ProcessBuilder(
+                ffprobe, "-v", "error", "-select_streams", "v:0",
+                "-show_entries", "stream=bit_rate:format=bit_rate",
+                "-of", "default=nk=1:nw=1",
+                video.toString()
+        ).redirectErrorStream(true).start();
+        List<String> lines = new ArrayList<>();
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                if (!line.isBlank()) lines.add(line.trim());
+            }
+        }
+        process.waitFor(30, TimeUnit.SECONDS);
+        for (String line : lines) {
+            try {
+                long value = Long.parseLong(line);
+                if (value > 0) return value;
+            } catch (NumberFormatException ignored) {
+                // "N/A" when the stream has no bitrate; try the container value
+            }
+        }
+        return 0;
     }
 
     private static int estimateBitrateKbps(Dim dims) {
@@ -599,6 +657,7 @@ public class ResizeVideos {
     }
 
     record Plan(Path source, Path target, Dim originalDims, Dim newDims, long originalBytes) {
+        boolean reencodeOnly() { return originalDims.equals(newDims); }
     }
 
     record Skip(Path file, String reason) {
