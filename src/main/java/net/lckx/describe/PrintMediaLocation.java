@@ -1024,6 +1024,10 @@ public class PrintMediaLocation {
         if (!locationTail.isEmpty() && (tail.equals(locationTail) || tail.startsWith(locationTail + "_"))) {
             return name;
         }
+        // Same for names without a timestamp (e.g. WhatsApp "20260725-IMG-WA0009"): location was appended
+        if (!locationTail.isEmpty() && !matcher.matches() && head.endsWith("_" + locationTail)) {
+            return name;
+        }
 
         StringBuilder sb = new StringBuilder(head).append(location);
         if (!tail.isEmpty()) {

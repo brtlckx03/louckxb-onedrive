@@ -3,6 +3,7 @@ package net.lckx.describe;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
+import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -43,6 +44,7 @@ public class ResizeVideos {
     static final double MAX_BITS_PER_PIXEL = 10.0;
     /** A re-encode that saves less than this fraction is discarded and the original kept. */
     static final double MIN_SAVING = 0.15;
+    private static final PrintStream NULL_OUT = new PrintStream(java.io.OutputStream.nullOutputStream());
     static final int DEFAULT_CRF = 23;
     static final int MIN_CRF = 15;
     static final int MAX_CRF = 32;
@@ -112,21 +114,22 @@ public class ResizeVideos {
     }
 
     private void processDirectory(Options options, Scanner interactiveInput) throws IOException, InterruptedException {
-        System.out.println("Directory:  " + options.directory().toAbsolutePath());
-        System.out.println("Long side:  " + options.longSide() + " px");
-        System.out.println("CRF:        " + options.crf() + " (lower = better quality)");
-        System.out.println("Encoder:    " + (options.hardwareAcceleration() ? "h264_videotoolbox (hardware)" : "libx264 (software)"));
-        System.out.println("Output:     " + options.outputMode() + switch (options.outputMode()) {
+        PrintStream out = options.quiet() ? NULL_OUT : System.out;
+        out.println("Directory:  " + options.directory().toAbsolutePath());
+        out.println("Long side:  " + options.longSide() + " px");
+        out.println("CRF:        " + options.crf() + " (lower = better quality)");
+        out.println("Encoder:    " + (options.hardwareAcceleration() ? "h264_videotoolbox (hardware)" : "libx264 (software)"));
+        out.println("Output:     " + options.outputMode() + switch (options.outputMode()) {
             case SUBFOLDER -> " (" + options.subfolder() + "/)";
             case REPLACE_KEEP_ORIGINAL -> " (originals moved to " + options.originalsSubfolder() + "/)";
             case OVERWRITE -> "";
         });
-        System.out.println("Recursive:  " + options.recursive());
-        System.out.println("Apply:      " + options.apply());
-        System.out.println();
+        out.println("Recursive:  " + options.recursive());
+        out.println("Apply:      " + options.apply());
+        out.println();
 
         List<Path> videos = collectVideos(options.directory(), options.recursive(), options.subfolder());
-        System.out.println("Scanning " + videos.size() + " video(s)...");
+        out.println("Scanning " + videos.size() + " video(s)...");
 
         List<Plan> plans = new ArrayList<>();
         List<Skip> skips = new ArrayList<>();
@@ -142,7 +145,8 @@ public class ResizeVideos {
                 long originalSize = Files.size(video);
                 if (longSide <= options.longSide()) {
                     long bitrate = probeVideoBitrate(options.ffprobe(), video);
-                    if (needsReencode(dims, bitrate)) {
+                    if (needsReencode(dims, bitrate)
+                            || (options.maxBitrateKbps() > 0 && bitrate > options.maxBitrateKbps() * 1500L)) {
                         // Right size but wastefully high bitrate: re-encode at the same dimensions
                         plans.add(new Plan(video, resolveTarget(video, options), dims, dims, originalSize));
                     } else {
@@ -162,14 +166,14 @@ public class ResizeVideos {
             }
         }
 
-        System.out.println();
-        System.out.println("Planned resizes: " + plans.size());
-        System.out.println("Skipped:         " + skips.size());
+        out.println();
+        out.println("Planned resizes: " + plans.size());
+        out.println("Skipped:         " + skips.size());
         if (!plans.isEmpty()) {
-            System.out.println();
-            System.out.println("Planned resizes:");
+            out.println();
+            out.println("Planned resizes:");
             for (Plan p : plans) {
-                System.out.println(String.format(Locale.ROOT, "  %s  (%dx%d, %.2f MB)  →  %s  (%dx%d%s)",
+                out.println(String.format(Locale.ROOT, "  %s  (%dx%d, %.2f MB)  →  %s  (%dx%d%s)",
                         p.source().getFileName(),
                         p.originalDims().width(), p.originalDims().height(),
                         p.originalBytes() / 1024.0 / 1024.0,
@@ -179,10 +183,10 @@ public class ResizeVideos {
             }
         }
         if (!skips.isEmpty()) {
-            System.out.println();
-            System.out.println("Skipped:");
+            out.println();
+            out.println("Skipped:");
             for (Skip s : skips) {
-                System.out.println("  " + s.file().getFileName() + "  (" + s.reason() + ")");
+                out.println("  " + s.file().getFileName() + "  (" + s.reason() + ")");
             }
         }
 
@@ -198,11 +202,17 @@ public class ResizeVideos {
         }
 
         if (shouldApply) {
-            int applied = applyResizes(plans, options);
-            System.out.println("Resized: " + applied + " / " + plans.size());
+            Stats stats = applyResizes(plans, options, out);
+            out.println("Resized: " + stats.applied() + " / " + plans.size());
+            if (options.quiet()) {
+                System.out.println(String.format(Locale.ROOT,
+                        "  %d re-encoded, %d kept (too little gain), %d failed, %d already fine   %.1f MB → %.1f MB",
+                        stats.applied(), stats.kept(), stats.failed(), skips.size(),
+                        stats.bytesBefore() / 1048576.0, stats.bytesAfter() / 1048576.0));
+            }
         } else {
-            System.out.println();
-            System.out.println("Dry run — no files were changed.");
+            out.println();
+            out.println("Dry run — no files were changed.");
         }
     }
 
@@ -213,21 +223,27 @@ public class ResizeVideos {
         };
     }
 
-    private int applyResizes(List<Plan> plans, Options options) throws IOException, InterruptedException {
-        int applied = 0;
+    record Stats(int applied, int kept, int failed, long bytesBefore, long bytesAfter) {}
+
+    private Stats applyResizes(List<Plan> plans, Options options, PrintStream out) throws IOException, InterruptedException {
+        int applied = 0, kept = 0, failed = 0;
+        long before = 0, after = 0;
         for (Plan plan : plans) {
             Path parent = plan.target().getParent();
             if (parent != null) Files.createDirectories(parent);
             Path tmp = plan.target().resolveSibling(plan.target().getFileName() + ".resize.tmp.mp4");
             long start = System.nanoTime();
-            System.out.print("  " + plan.source().getFileName() + " ... ");
-            System.out.flush();
+            out.print("  " + plan.source().getFileName() + " ... ");
+            out.flush();
             try {
                 runFfmpeg(plan.source(), tmp, plan.newDims(), !plan.reencodeOnly(), options);
                 long encodedSize = Files.size(tmp);
                 if (plan.target().equals(plan.source()) && encodedSize > plan.originalBytes() * (1 - MIN_SAVING)) {
                     Files.delete(tmp);
-                    System.out.println(String.format(Locale.ROOT, "kept original (re-encode %.2f MB → %.2f MB saves too little)",
+                    kept++;
+                    before += plan.originalBytes();
+                    after += plan.originalBytes();
+                    out.println(String.format(Locale.ROOT, "kept original (re-encode %.2f MB → %.2f MB saves too little)",
                             plan.originalBytes() / 1024.0 / 1024.0, encodedSize / 1024.0 / 1024.0));
                     continue;
                 }
@@ -240,17 +256,21 @@ public class ResizeVideos {
                 Files.move(tmp, plan.target(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
                 long newSize = Files.size(plan.target());
                 double seconds = (System.nanoTime() - start) / 1e9;
-                System.out.println(String.format(Locale.ROOT, "%.2f MB → %.2f MB  (%.1fs)",
+                before += plan.originalBytes();
+                after += newSize;
+                out.println(String.format(Locale.ROOT, "%.2f MB → %.2f MB  (%.1fs)",
                         plan.originalBytes() / 1024.0 / 1024.0,
                         newSize / 1024.0 / 1024.0,
                         seconds));
                 applied++;
             } catch (IOException e) {
-                System.out.println("failed: " + e.getMessage());
+                failed++;
+                out.println("failed");
+                System.out.println("  ❌ " + plan.source().getFileName() + ": " + e.getMessage());
                 try { Files.deleteIfExists(tmp); } catch (IOException ignored) { }
             }
         }
-        return applied;
+        return new Stats(applied, kept, failed, before, after);
     }
 
     private static void runFfmpeg(Path source, Path target, Dim newDims, boolean scale, Options options)
@@ -279,6 +299,12 @@ public class ResizeVideos {
             cmd.add(String.valueOf(options.crf()));
             cmd.add("-preset");
             cmd.add("medium");
+            if (options.maxBitrateKbps() > 0) {
+                cmd.add("-maxrate");
+                cmd.add(options.maxBitrateKbps() + "k");
+                cmd.add("-bufsize");
+                cmd.add((options.maxBitrateKbps() * 2) + "k");
+            }
         }
         cmd.add("-c:a");
         cmd.add("copy");
@@ -453,6 +479,8 @@ public class ResizeVideos {
         boolean hardwareAcceleration = false;
         String ffmpeg = "ffmpeg";
         String ffprobe = "ffprobe";
+        int maxBitrateKbps = 0;
+        boolean quiet = false;
 
         for (int i = 0; i < args.length; i++) {
             String arg = args[i];
@@ -474,6 +502,12 @@ public class ResizeVideos {
             } else if (arg.startsWith("--long-side=")) {
                 longSide = parseBoundedInt(valueAfterEquals(arg, "--long-side"),
                         "--long-side", MIN_LONG_SIDE, MAX_LONG_SIDE);
+            } else if (arg.equals("--quiet") || arg.equals("-q")) {
+                quiet = true;
+            } else if (arg.equals("--max-bitrate")) {
+                maxBitrateKbps = parseBoundedInt(requireValue(args, ++i, "--max-bitrate"), "--max-bitrate", 300, 100_000);
+            } else if (arg.startsWith("--max-bitrate=")) {
+                maxBitrateKbps = parseBoundedInt(valueAfterEquals(arg, "--max-bitrate"), "--max-bitrate", 300, 100_000);
             } else if (arg.equals("--crf")) {
                 crf = parseBoundedInt(requireValue(args, ++i, "--crf"), "--crf", MIN_CRF, MAX_CRF);
             } else if (arg.startsWith("--crf=")) {
@@ -507,7 +541,7 @@ public class ResizeVideos {
             }
         }
         return new Options(directory, longSide, crf, outputMode, subfolder, originalsSubfolder,
-                apply, recursive, hardwareAcceleration, ffmpeg, ffprobe);
+                apply, recursive, hardwareAcceleration, ffmpeg, ffprobe, maxBitrateKbps, quiet);
     }
 
     static int presetLongSide(String preset) {
@@ -635,6 +669,9 @@ public class ResizeVideos {
                   --size <preset>     Target long-side preset: 480p (854px), 720p (1280px), 1080p (1920px).
                   --long-side <px>    Explicit long-side in pixels (320 - 8000). Overrides --size.
                   --crf <15-32>       H.264 quality (lower = better). Default: 23.
+                  --max-bitrate <kbps> Cap the video bitrate (e.g. 4000): every high-bitrate clip shrinks,
+                                      busy scenes (water, crowds) may look softer. Default: no cap.
+                  --quiet, -q         Print one summary line instead of every file.
                   --output <mode>     'overwrite' or 'subfolder'. Default (interactive): prompt.
                   --subfolder <name>  Subfolder name if --output=subfolder. Default: 'resized'
                   --recursive, -r     Also process subdirectories.
@@ -665,18 +702,19 @@ public class ResizeVideos {
 
     record Options(Path directory, Integer longSide, int crf, OutputMode outputMode,
                    String subfolder, String originalsSubfolder, boolean apply, boolean recursive,
-                   boolean hardwareAcceleration, String ffmpeg, String ffprobe) {
+                   boolean hardwareAcceleration, String ffmpeg, String ffprobe,
+                   int maxBitrateKbps, boolean quiet) {
         Options withDirectory(Path newDirectory) {
             return new Options(newDirectory, longSide, crf, outputMode, subfolder, originalsSubfolder,
-                    apply, recursive, hardwareAcceleration, ffmpeg, ffprobe);
+                    apply, recursive, hardwareAcceleration, ffmpeg, ffprobe, maxBitrateKbps, quiet);
         }
         Options withLongSide(Integer newLongSide) {
             return new Options(directory, newLongSide, crf, outputMode, subfolder, originalsSubfolder,
-                    apply, recursive, hardwareAcceleration, ffmpeg, ffprobe);
+                    apply, recursive, hardwareAcceleration, ffmpeg, ffprobe, maxBitrateKbps, quiet);
         }
         Options withOutputMode(OutputMode newMode) {
             return new Options(directory, longSide, crf, newMode, subfolder, originalsSubfolder,
-                    apply, recursive, hardwareAcceleration, ffmpeg, ffprobe);
+                    apply, recursive, hardwareAcceleration, ffmpeg, ffprobe, maxBitrateKbps, quiet);
         }
     }
 

@@ -20,6 +20,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Scanner;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.regex.Pattern;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.TrustManagerFactory;
@@ -32,8 +36,8 @@ import javax.net.ssl.X509TrustManager;
  * Files.ReadWrite scope instead of the read-only Files.Read scope.
  * <p>
  * Small files (< 4 MB) are uploaded directly with a PUT request.
- * Large files (>= 4 MB) use the resumable upload session API with
- * 5 MB chunks and live progress percentage.
+ * Large files (>= 4 MB) use the resumable upload session API with 5 MB chunks.
+ * Up to PARALLEL_UPLOADS files are uploaded at the same time.
  * <p>
  * User: louckxb, Date: 29/03/2026.
  */
@@ -41,14 +45,14 @@ public class Upload {
 
     private static final String CLIENT_ID = "14d82eec-204b-4c2f-b7e8-296a70dab67e";
     private static final String AUTHORITY = "https://login.microsoftonline.com/consumers/oauth2/v2.0";
-    private static final String GRAPH_BASE = "https://graph.microsoft.com/v1.0";
+    static final String GRAPH_BASE = "https://graph.microsoft.com/v1.0";
     // Separate token file: upload needs Files.ReadWrite, not just Files.Read
     private static final Path TOKEN_FILE = Path.of(System.getProperty("user.home"), ".onedrive-rw-token");
     // 5 MB chunks — must be a multiple of 320 KiB per Graph API requirement
     private static final int CHUNK_SIZE = 5 * 1024 * 1024;
     private static final long SMALL_FILE = 4 * 1024 * 1024; // files below this use simple PUT
     static final Path DEFAULT_CAMERA = Path.of("/Users/louckxb/Downloads/Camera");
-    private static final Path ARCHIVE_BASE = Path.of("/Users/louckxb/Downloads/OneDrive");
+    static final Path ARCHIVE_BASE = Path.of("/Users/louckxb/Downloads/OneDrive");
 
     void main() throws Exception {
         var client = newHttpClient();
@@ -121,12 +125,12 @@ public class Upload {
 
         long elapsed = System.currentTimeMillis() - startTime;
         if (counters[2] > 0) {
-            System.out.printf("%n  ⚠️  Upload finished with %d FAILED of %d files (%s uploaded) in %s%n",
+            System.out.printf((quiet ? "" : "%n") + "  ⚠️  Upload finished with %d FAILED of %d files (%s uploaded) in %s%n",
                     counters[2], counters[1], formatSize(totalBytes[0]), formatDuration(elapsed));
             System.out.println("  Local folder NOT archived — fix the problem and upload again (existing files are skipped).");
             return false;
         }
-        System.out.printf("%n  ✅ Upload complete — %d files (%s) in %s%n",
+        System.out.printf((quiet ? "" : "%n") + "  ✅ Upload complete — %d files (%s) in %s%n",
                 counters[0], formatSize(totalBytes[0]), formatDuration(elapsed));
 
         // Move the uploaded folder to the local archive
@@ -144,10 +148,16 @@ public class Upload {
         return true;
     }
 
-    /** macOS metadata files that should never be uploaded. */
+    /** Files that should never be uploaded. */
     boolean isJunk(Path entry) {
-        String name = entry.getFileName().toString();
-        return name.equals(".DS_Store") || name.startsWith("._");
+        return isJunkName(entry.getFileName().toString());
+    }
+
+    /** macOS metadata, leftover rename reports and temporary resize files. */
+    static boolean isJunkName(String name) {
+        return name.equals(".DS_Store") || name.startsWith("._")
+                || (name.startsWith("rename-plan") && name.endsWith(".txt"))
+                || name.contains(".resize.tmp");
     }
 
     /**
@@ -163,53 +173,114 @@ public class Upload {
         }
     }
 
+    /** Files uploaded at the same time. */
+    static final int PARALLEL_UPLOADS = 4;
+    /** Attempts per file before it counts as failed (OneDrive throttles bursts now and then). */
+    static final int UPLOAD_ATTEMPTS = 3;
+
+    /** One progress line instead of a line per file (used by ProcessCamera). */
+    boolean quiet;
+
+    record UploadTask(Path file, String remotePath, long size) {}
+
     /**
-     * Recursively uploads a local directory to a OneDrive path.
+     * Uploads a local directory (recursively) to a OneDrive path, PARALLEL_UPLOADS files at a time.
+     * Files already on OneDrive with the same size are skipped.
+     * Afterwards counters = [done, total, failed] and totalBytes[0] = bytes uploaded.
      */
     void uploadFolder(HttpClient client, String accessToken, Path localDir,
                       String remotePath, long startTime, int[] counters, long[] totalBytes) throws Exception {
+        // Create the folder structure first (sequentially), then upload the files in parallel
+        List<UploadTask> tasks = new ArrayList<>();
+        collectTasks(client, accessToken, localDir, remotePath, tasks);
 
+        UploadStats stats = uploadTasks(client, accessToken, tasks, startTime, true);
+        counters[0] = stats.done();
+        counters[2] = stats.failed();
+        totalBytes[0] = stats.bytes();
+    }
+
+    record UploadStats(int done, int failed, long bytes) {}
+
+    /**
+     * Uploads the given files PARALLEL_UPLOADS at a time (their remote folders must exist).
+     * With skipExisting, a file already on OneDrive with the same size is not uploaded again.
+     */
+    UploadStats uploadTasks(HttpClient client, String accessToken, List<UploadTask> tasks,
+                            long startTime, boolean skipExisting) {
+        var done = new AtomicInteger();
+        var failed = new AtomicInteger();
+        var bytes = new AtomicLong();
+        int total = tasks.size();
+
+        try (ExecutorService pool = Executors.newFixedThreadPool(PARALLEL_UPLOADS)) {
+            for (UploadTask task : tasks) {
+                pool.submit(() -> {
+                    String result;
+                    boolean ok = true;
+                    try {
+                        if (skipExisting && remoteFileExists(client, accessToken, task.remotePath(), task.size())) {
+                            result = "⏭️  already exists";
+                        } else {
+                            uploadWithRetry(client, accessToken, task);
+                            bytes.addAndGet(task.size());
+                            result = "✓";
+                        }
+                    } catch (Exception e) {
+                        ok = false;
+                        failed.incrementAndGet();
+                        result = "❌ " + e.getMessage();
+                    }
+                    report(task, done.incrementAndGet(), total, bytes.get(), ok, result, startTime);
+                });
+            }
+        } // close() waits for all uploads to finish
+
+        if (quiet && total > 0) System.out.println();
+        return new UploadStats(done.get(), failed.get(), bytes.get());
+    }
+
+    /** Ensures every remote folder exists and lists the files to upload, sorted by path. */
+    void collectTasks(HttpClient client, String accessToken, Path localDir, String remotePath,
+                      List<UploadTask> tasks) throws Exception {
         ensureFolder(client, accessToken, remotePath);
-
         try (var stream = Files.list(localDir)) {
             for (Path entry : stream.sorted().toList()) {
                 if (isJunk(entry)) continue;
-                String name = entry.getFileName().toString();
-                String entryRemotePath = remotePath + "/" + name;
-
+                String entryRemotePath = remotePath + "/" + entry.getFileName();
                 if (Files.isDirectory(entry)) {
-                    long elapsed = System.currentTimeMillis() - startTime;
-                    System.out.printf("  📁 %s  [%s elapsed]%n", entryRemotePath, formatDuration(elapsed));
-                    uploadFolder(client, accessToken, entry, entryRemotePath, startTime, counters, totalBytes);
+                    collectTasks(client, accessToken, entry, entryRemotePath, tasks);
                 } else {
-                    counters[0]++;
-                    long fileSize = Files.size(entry);
-                    long elapsed = System.currentTimeMillis() - startTime;
-
-                    // Skip if already exists on OneDrive with the same size
-                    if (remoteFileExists(client, accessToken, entryRemotePath, fileSize)) {
-                        System.out.printf("  ⏭️  [%d/%d] %s (already exists)  [%s elapsed]%n",
-                                counters[0], counters[1], name, formatDuration(elapsed));
-                        continue;
-                    }
-
-                    System.out.printf("  ⬆️  [%d/%d] %s (%s)  [%s elapsed]",
-                            counters[0], counters[1], name, formatSize(fileSize), formatDuration(elapsed));
-
-                    try {
-                        if (fileSize < SMALL_FILE) {
-                            uploadSmall(client, accessToken, entry, entryRemotePath);
-                        } else {
-                            uploadLarge(client, accessToken, entry, entryRemotePath, fileSize, startTime, counters);
-                        }
-                        totalBytes[0] += fileSize;
-                        System.out.println(" ✓");
-                    } catch (Exception e) {
-                        counters[2]++;
-                        System.out.println(" ❌ " + e.getMessage());
-                    }
+                    tasks.add(new UploadTask(entry, entryRemotePath, Files.size(entry)));
                 }
             }
+        }
+    }
+
+    void uploadWithRetry(HttpClient client, String accessToken, UploadTask task) throws Exception {
+        for (int attempt = 1; ; attempt++) {
+            try {
+                if (task.size() < SMALL_FILE) {
+                    uploadSmall(client, accessToken, task.file(), task.remotePath());
+                } else {
+                    uploadLarge(client, accessToken, task.file(), task.remotePath(), task.size());
+                }
+                return;
+            } catch (Exception e) {
+                if (attempt >= UPLOAD_ATTEMPTS) throw e;
+                Thread.sleep(2000L * attempt); // back off, then try again
+            }
+        }
+    }
+
+    synchronized void report(UploadTask task, int n, int total, long bytesSoFar, boolean ok, String result, long startTime) {
+        String elapsed = formatDuration(System.currentTimeMillis() - startTime);
+        if (quiet) {
+            if (!ok) System.out.printf("\r  ❌ %s: %s%n", task.file().getFileName(), result.substring(2));
+            System.out.printf("\r  ⬆️  %d/%d files, %s uploaded  [%s elapsed]   ", n, total, formatSize(bytesSoFar), elapsed);
+        } else {
+            System.out.printf("  ⬆️  [%d/%d] %s (%s)  [%s elapsed] %s%n",
+                    n, total, task.file().getFileName(), formatSize(task.size()), elapsed, result);
         }
     }
 
@@ -270,10 +341,10 @@ public class Upload {
     }
 
     /**
-     * Uploads a large file using the resumable upload session API with progress.
+     * Uploads a large file using the resumable upload session API.
      */
     void uploadLarge(HttpClient client, String accessToken, Path file,
-                     String remotePath, long fileSize, long startTime, int[] counters) throws Exception {
+                     String remotePath, long fileSize) throws Exception {
 
         // Create upload session
         String sessionUrl = GRAPH_BASE + "/me/drive/root:/" + encodePath(remotePath) + ":/createUploadSession";
@@ -301,10 +372,6 @@ public class Upload {
                 if (chunkResp.contains("\"error\"")) throw new Exception(jsonString(chunkResp, "message"));
 
                 uploaded += bytesRead;
-                int pct = (int) (uploaded * 100 / fileSize);
-                long elapsed = System.currentTimeMillis() - startTime;
-                System.out.printf("\r  ⬆️  [%d/%d] %s (%s) — %d%% DONE  [%s elapsed]",
-                        counters[0], counters[1], file.getFileName(), formatSize(fileSize), pct, formatDuration(elapsed));
             }
         }
     }
@@ -378,16 +445,16 @@ public class Upload {
     String authenticate(HttpClient client) throws Exception {
         if (Files.exists(TOKEN_FILE)) {
             String refreshToken = Files.readString(TOKEN_FILE).trim();
-            System.out.print("Refreshing cached token...");
+            if (!quiet) System.out.print("Refreshing cached token...");
             String tokenResp = post(client, AUTHORITY + "/token",
                     Map.of("client_id", CLIENT_ID, "grant_type", "refresh_token",
                             "refresh_token", refreshToken, "scope", "Files.ReadWrite offline_access"));
             if (tokenResp.contains("\"access_token\"")) {
                 saveRefreshToken(tokenResp);
-                System.out.println(" ✓ Session restored!\n");
+                if (!quiet) System.out.println(" ✓ Session restored!\n");
                 return jsonString(tokenResp, "access_token");
             }
-            System.out.println(" expired, re-authenticating...\n");
+            System.out.println((quiet ? "Cached token" : "") + " expired, re-authenticating...\n");
             Files.deleteIfExists(TOKEN_FILE);
         }
 

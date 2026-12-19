@@ -20,6 +20,8 @@ mvn test -Dtest=AndroidPhoneTest
 java --enable-preview src/main/java/net/lckx/onedrive/SearchAndDownload.java
 java --enable-preview src/main/java/net/lckx/onedrive/Upload.java
 java --enable-preview src/main/java/net/lckx/onedrive/FindBiggestFolders.java
+java --enable-preview -cp target/classes net.lckx.onedrive.ProcessCamera
+java --enable-preview -cp target/classes net.lckx.onedrive.SyncCheck
 java --enable-preview src/main/java/net/lckx/ReadFilesOnPhone.java
 java --enable-preview src/main/java/net/lckx/phone/ReadFilesOnPhoneADB.java
 ```
@@ -32,11 +34,15 @@ This is a personal CLI toolkit for managing files across OneDrive and Android ph
 
 ### OneDrive Tools (`net.lckx.onedrive`)
 
-Three standalone CLI programs that share the same Microsoft Graph API + OAuth 2.0 device code flow pattern. Authentication tokens are cached to disk (`~/.onedrive-token` for read-only, `~/.onedrive-rw-token` for read-write).
+Standalone CLI programs that share the same Microsoft Graph API + OAuth 2.0 device code flow pattern. Authentication tokens are cached to disk (`~/.onedrive-token` for read-only, `~/.onedrive-rw-token` for read-write).
 
 - **SearchAndDownload**: Interactive OneDrive folder browser. Navigates the folder hierarchy with numbered menus, then downloads recursively. Skips files that already exist locally with a matching size.
 - **Upload**: Uploads local folders to OneDrive. Uses simple PUT for files < 4 MB and chunked resumable sessions (5 MB chunks) for larger files. Skips already-uploaded files by size. After upload, archives the local folder. Suggests a destination path based on date prefix in the folder name.
 - **FindBiggestFolders**: Recursively scans all of OneDrive, accumulates sizes, and prints the 200 largest folders.
+- **ProcessCamera**: Main photo workflow. Lists dated folders in `~/Downloads/Camera`, per folder runs ResizeImages → ResizeVideos → AddFilenamesWithLocation (all with `--quiet --apply`, overwrite in place) → upload → archive. Profiles: *memory* (2500 px, 720p, CRF 26, max 4 Mbit/s) and *show* (3840 px, 1080p, CRF 23). Every step is idempotent, so re-running finishes a half-processed folder. Loops until `q`.
+- **SyncCheck**: Compares archived folders (`~/Downloads/OneDrive/yyyy/...`) with OneDrive by path + size; uploads missing/changed files, deletes junk (`.DS_Store`, rename reports) and offers to remove/download OneDrive-only files. Can compress an archived folder first (same profiles).
+
+Uploads run 4 files in parallel with retries (`Upload.uploadTasks`). Behind Zscaler, every OneDrive client must come from `newHttpClient()` (trusts the macOS System keychain).
 
 ### Phone Tools (`net.lckx` and `net.lckx.phone`)
 

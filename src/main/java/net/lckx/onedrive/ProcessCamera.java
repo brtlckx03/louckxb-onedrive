@@ -29,18 +29,21 @@ import net.lckx.describe.ResizeVideos;
 public class ProcessCamera {
 
     enum Profile {
-        MEMORY(2500, 1280, 26, "photos 2500 px (A5), videos 720p, compact (CRF 26)"),
-        SHOW(3840, 1920, 23, "photos 3840 px (4K screen), videos 1080p (CRF 23)");
+        MEMORY(2500, 1280, 26, 4000, "photos 2500 px (A5), videos 720p, compact (CRF 26, max 4 Mbit/s)"),
+        SHOW(3840, 1920, 23, 0, "photos 3840 px (4K screen), videos 1080p (CRF 23)");
 
         final int photoLongSide;
         final int videoLongSide;
         final int videoCrf;
+        /** 0 = no cap. A cap makes every high-bitrate clip shrink; busy scenes may look softer. */
+        final int videoMaxBitrateKbps;
         final String description;
 
-        Profile(int photoLongSide, int videoLongSide, int videoCrf, String description) {
+        Profile(int photoLongSide, int videoLongSide, int videoCrf, int videoMaxBitrateKbps, String description) {
             this.photoLongSide = photoLongSide;
             this.videoLongSide = videoLongSide;
             this.videoCrf = videoCrf;
+            this.videoMaxBitrateKbps = videoMaxBitrateKbps;
             this.description = description;
         }
     }
@@ -56,6 +59,7 @@ public class ProcessCamera {
     void main() throws Exception {
         var scanner = new Scanner(System.in);
         var upload = new Upload();
+        upload.quiet = true;
         HttpClient client = upload.newHttpClient();
         boolean[] authenticated = {false};
 
@@ -142,32 +146,11 @@ public class ProcessCamera {
 
     Result process(Job job, Upload upload, HttpClient client) {
         Path dir = job.folder().path();
-        String dirArg = dir.toString();
         try {
-            System.out.println("\n▶ Resize photos");
-            int code = new ResizeImages().run(new String[]{dirArg,
-                    "--long-side", String.valueOf(job.profile().photoLongSide), "--output", "overwrite", "--apply"});
-            if (code != 0) return new Result(job, "photo resize failed (exit " + code + ")", false);
+            String error = prepare(dir, job.profile(), job.folder().videos() > 0);
+            if (error != null) return new Result(job, error, false);
 
-            if (job.folder().videos() > 0) {
-                System.out.println("\n▶ Resize videos");
-                code = new ResizeVideos().run(new String[]{dirArg,
-                        "--long-side", String.valueOf(job.profile().videoLongSide),
-                        "--crf", String.valueOf(job.profile().videoCrf), "--output", "overwrite", "--apply"});
-                if (code != 0) return new Result(job, "video resize failed (exit " + code + ")", false);
-            }
-
-            // Rename before uploading: renaming afterwards would leave both names on OneDrive
-            System.out.println("\n▶ Add location to filenames");
-            Path report = Files.createTempFile("rename-plan-", ".txt");
-            try {
-                code = new AddFilenamesWithLocation().run(new String[]{dirArg, "--apply", "--report", report.toString()});
-            } finally {
-                Files.deleteIfExists(report);
-            }
-            if (code != 0) return new Result(job, "location rename failed (exit " + code + ")", false);
-
-            System.out.println("\n▶ Upload to OneDrive");
+            System.out.println("▶ Upload");
             String token = upload.authenticate(client); // refresh before each folder
             if (token == null) return new Result(job, "authentication failed", false);
             boolean uploaded = upload.uploadAndArchive(client, token, dir, Upload.suggestRemotePath(dir));
@@ -177,6 +160,43 @@ public class ProcessCamera {
         } catch (Exception e) {
             return new Result(job, "error: " + e.getMessage(), false);
         }
+    }
+
+    /**
+     * Resize photos, resize videos and add the location to filenames, in place.
+     * Every step skips work that is already done.
+     *
+     * @return null on success, otherwise what failed
+     */
+    static String prepare(Path dir, Profile profile, boolean hasVideos) throws IOException {
+        String dirArg = dir.toString();
+        System.out.println("▶ Photos");
+        int code = new ResizeImages().run(new String[]{dirArg, "--quiet",
+                "--long-side", String.valueOf(profile.photoLongSide), "--output", "overwrite", "--apply"});
+        if (code != 0) return "photo resize failed (exit " + code + ")";
+
+        if (hasVideos) {
+            System.out.println("▶ Videos");
+            List<String> videoArgs = new ArrayList<>(List.of(dirArg, "--quiet",
+                    "--long-side", String.valueOf(profile.videoLongSide),
+                    "--crf", String.valueOf(profile.videoCrf), "--output", "overwrite", "--apply"));
+            if (profile.videoMaxBitrateKbps > 0) {
+                videoArgs.addAll(List.of("--max-bitrate", String.valueOf(profile.videoMaxBitrateKbps)));
+            }
+            code = new ResizeVideos().run(videoArgs.toArray(String[]::new));
+            if (code != 0) return "video resize failed (exit " + code + ")";
+        }
+
+        // Rename before uploading: renaming afterwards would leave both names on OneDrive
+        System.out.println("▶ Location");
+        Path report = Files.createTempFile("rename-plan-", ".txt");
+        try {
+            code = new AddFilenamesWithLocation().run(new String[]{dirArg, "--quiet", "--apply", "--report", report.toString()});
+        } finally {
+            Files.deleteIfExists(report);
+        }
+        if (code != 0) return "location rename failed (exit " + code + ")";
+        return null;
     }
 
     // --- Helpers ---

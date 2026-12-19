@@ -2,6 +2,7 @@ package net.lckx.describe;
 
 import java.io.BufferedWriter;
 import java.io.IOException;
+import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -32,6 +33,7 @@ public class AddFilenamesWithLocation {
     private static final Duration DEFAULT_TIMELINE_MAX_GAP = Duration.ofMinutes(30);
     private static final Duration DEFAULT_NOMINATIM_MIN_INTERVAL = Duration.ofMillis(1100);
     private static final String DEFAULT_REPORT_NAME = "rename-plan.txt";
+    private static final PrintStream NULL_OUT = new PrintStream(java.io.OutputStream.nullOutputStream());
 
     public static void main(String[] args) {
         int exitCode = new AddFilenamesWithLocation().run(args);
@@ -98,14 +100,15 @@ public class AddFilenamesWithLocation {
     }
 
     private void processDirectory(Options options, Scanner interactiveInput) throws IOException, InterruptedException {
-        System.out.println("Directory:  " + options.directory().toAbsolutePath());
-        System.out.println("Timeline:   " + options.timelinePath().toAbsolutePath());
-        System.out.println("Recursive:  " + options.recursive());
-        System.out.println("Apply:      " + options.apply());
-        System.out.println();
+        PrintStream out = options.quiet() ? NULL_OUT : System.out;
+        out.println("Directory:  " + options.directory().toAbsolutePath());
+        out.println("Timeline:   " + options.timelinePath().toAbsolutePath());
+        out.println("Recursive:  " + options.recursive());
+        out.println("Apply:      " + options.apply());
+        out.println();
 
         List<Path> mediaFiles = collectMediaFiles(options.directory(), options.recursive());
-        System.out.println("Scanning " + mediaFiles.size() + " media file(s)...");
+        out.println("Scanning " + mediaFiles.size() + " media file(s)...");
 
         PrintMediaLocation.TimelineIndex timeline = PrintMediaLocation.TimelineIndex.load(options.timelinePath());
         PrintMediaLocation geocoder = new PrintMediaLocation();
@@ -115,10 +118,13 @@ public class AddFilenamesWithLocation {
         Map<String, List<String>> nominatimCache = new HashMap<>();
         long lastNominatimCallNanos = 0L;
 
+        List<Path> withoutGps = new ArrayList<>();
+        Map<String, Map<List<String>, Integer>> locationsPerDay = new HashMap<>();
+
         for (Path file : mediaFiles) {
             Optional<PrintMediaLocation.GpsFix> gps = extractGps(file, timeline, options);
             if (gps.isEmpty()) {
-                skips.add(new SkipReason(file, "no GPS available (no EXIF/atom, no Timeline match)"));
+                withoutGps.add(file); // may still get the day's location below
                 continue;
             }
 
@@ -139,13 +145,17 @@ public class AddFilenamesWithLocation {
                 lastNominatimCallNanos = System.nanoTime();
                 parts = reply.orElse(List.of());
                 nominatimCache.put(cacheKey, parts);
-                System.out.println("  ↳ geocoded " + file.getFileName() + " → "
+                out.println("  ↳ geocoded " + file.getFileName() + " → "
                         + (parts.isEmpty() ? "(nothing)" : String.join(", ", parts)));
             }
 
             if (parts.isEmpty()) {
                 skips.add(new SkipReason(file, "no address returned by Nominatim"));
                 continue;
+            }
+            String day = dayPrefix(file);
+            if (day != null) {
+                locationsPerDay.computeIfAbsent(day, d -> new java.util.LinkedHashMap<>()).merge(parts, 1, Integer::sum);
             }
 
             String suggested = PrintMediaLocation.suggestFilename(file, parts);
@@ -157,17 +167,37 @@ public class AddFilenamesWithLocation {
             renames.add(new RenamePlan(file, target));
         }
 
+        // Files without GPS or time (WhatsApp images/videos): use the most common location of that day
+        int fromSameDay = 0;
+        for (Path file : withoutGps) {
+            String day = dayPrefix(file);
+            Optional<List<String>> dayLocation = day == null ? Optional.empty()
+                    : mostCommon(locationsPerDay.getOrDefault(day, Map.of()));
+            if (dayLocation.isEmpty()) {
+                skips.add(new SkipReason(file, "no GPS available (no EXIF/atom, no Timeline match)"));
+                continue;
+            }
+            String suggested = PrintMediaLocation.suggestFilename(file, dayLocation.get());
+            if (suggested.equals(file.getFileName().toString())) {
+                skips.add(new SkipReason(file, "current filename already matches suggestion"));
+                continue;
+            }
+            renames.add(new RenamePlan(file, uniqueTarget(file.resolveSibling(suggested), file)));
+            fromSameDay++;
+        }
+        renames.sort(Comparator.comparing(RenamePlan::from));
+
         writeReport(options.reportPath(), options, mediaFiles.size(), renames, skips);
 
-        System.out.println();
-        System.out.println("Planned renames: " + renames.size());
-        System.out.println("Skipped:         " + skips.size());
-        System.out.println("Report written:  " + options.reportPath().toAbsolutePath());
+        out.println();
+        out.println("Planned renames: " + renames.size());
+        out.println("Skipped:         " + skips.size());
+        out.println("Report written:  " + options.reportPath().toAbsolutePath());
         if (!renames.isEmpty()) {
-            System.out.println();
-            System.out.println("Planned renames:");
+            out.println();
+            out.println("Planned renames:");
             for (RenamePlan plan : renames) {
-                System.out.println("  " + plan.from().getFileName() + "  →  " + plan.to().getFileName());
+                out.println("  " + plan.from().getFileName() + "  →  " + plan.to().getFileName());
             }
         }
 
@@ -184,19 +214,24 @@ public class AddFilenamesWithLocation {
 
         if (shouldApply) {
             int applied = applyRenames(renames);
-            System.out.println("Applied renames: " + applied + " / " + renames.size());
+            out.println("Applied renames: " + applied + " / " + renames.size());
+            if (options.quiet()) {
+                long noLocation = skips.stream().filter(sk -> !sk.reason().startsWith("current filename")).count();
+                System.out.printf("  %d renamed (%d with the location of the same day), %d already named, %d without location%n",
+                        applied, fromSameDay, skips.size() - noLocation, noLocation);
+            }
             if (applied == renames.size() && !renames.isEmpty()) {
                 try {
                     Files.deleteIfExists(options.reportPath());
-                    System.out.println("Report removed: " + options.reportPath().toAbsolutePath());
+                    out.println("Report removed: " + options.reportPath().toAbsolutePath());
                 } catch (IOException e) {
                     System.err.println("Warning: could not delete report " + options.reportPath() + ": " + e.getMessage());
                 }
             }
         } else {
-            System.out.println();
-            System.out.println("Dry run — no files were changed.");
-            System.out.println("Rerun with --apply to perform the renames.");
+            out.println();
+            out.println("Dry run — no files were changed.");
+            out.println("Rerun with --apply to perform the renames.");
         }
     }
 
@@ -212,6 +247,27 @@ public class AddFilenamesWithLocation {
         Optional<PrintMediaLocation.TimelineMatch> match = timeline.nearest(instant.get(), options.timelineMaxGap());
         return match.map(m -> new PrintMediaLocation.GpsFix(
                 m.point().latitude(), m.point().longitude()));
+    }
+
+    private static final java.util.regex.Pattern DAY_PREFIX = java.util.regex.Pattern.compile("^(\\d{8})[_-].*");
+
+    /** The yyyyMMdd date a phone/WhatsApp filename starts with, or null. */
+    static String dayPrefix(Path file) {
+        var m = DAY_PREFIX.matcher(file.getFileName().toString());
+        return m.matches() ? m.group(1) : null;
+    }
+
+    /** The location seen most often (first one on ties), if any. */
+    static Optional<List<String>> mostCommon(Map<List<String>, Integer> counts) {
+        List<String> best = null;
+        int bestCount = 0;
+        for (var e : counts.entrySet()) {
+            if (e.getValue() > bestCount) {
+                best = e.getKey();
+                bestCount = e.getValue();
+            }
+        }
+        return Optional.ofNullable(best);
     }
 
     private static Path uniqueTarget(Path desired, Path original) {
@@ -296,6 +352,7 @@ public class AddFilenamesWithLocation {
         Path reportPath = null;
         boolean apply = false;
         boolean recursive = false;
+        boolean quiet = false;
 
         for (int i = 0; i < args.length; i++) {
             String arg = args[i];
@@ -305,6 +362,8 @@ public class AddFilenamesWithLocation {
                 apply = true;
             } else if (arg.equals("--recursive") || arg.equals("-r")) {
                 recursive = true;
+            } else if (arg.equals("--quiet") || arg.equals("-q")) {
+                quiet = true;
             } else if (arg.equals("--timeline")) {
                 timelinePath = expandHomePath(requireValue(args, ++i, "--timeline"));
             } else if (arg.startsWith("--timeline=")) {
@@ -353,7 +412,7 @@ public class AddFilenamesWithLocation {
             reportPath = directory.resolve(DEFAULT_REPORT_NAME);
         }
         return new Options(directory, timelinePath, timelineMaxGap, photoZone, acceptLanguage,
-                userAgent, nominatimTimeout, nominatimMinInterval, reportPath, apply, recursive);
+                userAgent, nominatimTimeout, nominatimMinInterval, reportPath, apply, recursive, quiet);
     }
 
     private static void printUsage() {
@@ -364,6 +423,7 @@ public class AddFilenamesWithLocation {
                 Options:
                   --apply                         Actually rename files. Without this flag it is a dry run.
                   --recursive, -r                 Also process files inside subdirectories.
+                  --quiet, -q         Print one summary line instead of every file.
                   --timeline <path>               Google Timeline JSON. Auto-detected if omitted.
                   --timeline-max-gap-minutes <n>  Reject Timeline points further from the photo's
                                                   timestamp than this. Default: 30, max: 1440.
@@ -458,7 +518,7 @@ public class AddFilenamesWithLocation {
 
     record Options(Path directory, Path timelinePath, Duration timelineMaxGap, ZoneId photoZone,
                    String acceptLanguage, String userAgent, Duration nominatimTimeout,
-                   Duration nominatimMinInterval, Path reportPath, boolean apply, boolean recursive) {
+                   Duration nominatimMinInterval, Path reportPath, boolean apply, boolean recursive, boolean quiet) {
         Options withDirectory(Path newDirectory) {
             Path newReportPath = reportPath;
             if (newReportPath == null && newDirectory != null) {
@@ -466,20 +526,20 @@ public class AddFilenamesWithLocation {
             }
             return new Options(newDirectory, timelinePath, timelineMaxGap, photoZone,
                     acceptLanguage, userAgent, nominatimTimeout, nominatimMinInterval,
-                    newReportPath, apply, recursive);
+                    newReportPath, apply, recursive, quiet);
         }
 
         Options withTimelinePath(Path newTimelinePath) {
             return new Options(directory, newTimelinePath, timelineMaxGap, photoZone,
                     acceptLanguage, userAgent, nominatimTimeout, nominatimMinInterval,
-                    reportPath, apply, recursive);
+                    reportPath, apply, recursive, quiet);
         }
 
         Options withDirectoryAndDefaultReport(Path newDirectory) {
             Path newReportPath = newDirectory == null ? null : newDirectory.resolve(DEFAULT_REPORT_NAME);
             return new Options(newDirectory, timelinePath, timelineMaxGap, photoZone,
                     acceptLanguage, userAgent, nominatimTimeout, nominatimMinInterval,
-                    newReportPath, apply, recursive);
+                    newReportPath, apply, recursive, quiet);
         }
     }
 

@@ -143,6 +143,14 @@ class PrintMediaLocationTest {
     }
 
     @Test
+    void suggestFilename_isIdempotentForRenamedNonTimestampFiles() {
+        java.util.List<String> parts = java.util.List.of("Sint-Pieters-Leeuw", "Brukom", "Pepingensesteenweg");
+        String renamed = "20260725-IMG-WA0009_Sint-Pieters-Leeuw_Brukom_Pepingensesteenweg.jpg";
+
+        assertEquals(renamed, PrintMediaLocation.suggestFilename(Path.of(renamed), parts));
+    }
+
+    @Test
     void suggestFilename_leavesNonTimestampStemsUntouchedAtFront() {
         Path original = Path.of("DSC00676.JPG");
         java.util.List<String> parts = java.util.List.of("Sint-Pieters-Leeuw", "Jan Vanderstraetenstraat");

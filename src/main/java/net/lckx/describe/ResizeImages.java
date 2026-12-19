@@ -6,6 +6,7 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -43,6 +44,7 @@ public class ResizeImages {
     static final float DEFAULT_QUALITY = 0.85f;
     static final String DEFAULT_SUBFOLDER = "resized";
     static final String DEFAULT_ORIGINALS_SUBFOLDER = "originals";
+    private static final PrintStream NULL_OUT = new PrintStream(java.io.OutputStream.nullOutputStream());
 
     public static void main(String[] args) {
         int exitCode = new ResizeImages().run(args);
@@ -103,20 +105,21 @@ public class ResizeImages {
     }
 
     private void processDirectory(Options options, Scanner interactiveInput) throws IOException {
-        System.out.println("Directory:  " + options.directory().toAbsolutePath());
-        System.out.println("Long side:  " + options.longSide() + " px");
-        System.out.println("Quality:    " + options.quality());
-        System.out.println("Output:     " + options.outputMode() + switch (options.outputMode()) {
+        PrintStream out = options.quiet() ? NULL_OUT : System.out;
+        out.println("Directory:  " + options.directory().toAbsolutePath());
+        out.println("Long side:  " + options.longSide() + " px");
+        out.println("Quality:    " + options.quality());
+        out.println("Output:     " + options.outputMode() + switch (options.outputMode()) {
             case SUBFOLDER -> " (" + options.subfolder() + "/)";
             case REPLACE_KEEP_ORIGINAL -> " (originals moved to " + options.originalsSubfolder() + "/)";
             case OVERWRITE -> "";
         });
-        System.out.println("Recursive:  " + options.recursive());
-        System.out.println("Apply:      " + options.apply());
-        System.out.println();
+        out.println("Recursive:  " + options.recursive());
+        out.println("Apply:      " + options.apply());
+        out.println();
 
         List<Path> jpegs = collectJpegs(options.directory(), options.recursive());
-        System.out.println("Scanning " + jpegs.size() + " JPEG(s)...");
+        out.println("Scanning " + jpegs.size() + " JPEG(s)...");
 
         List<Plan> plans = new ArrayList<>();
         List<Skip> skips = new ArrayList<>();
@@ -144,14 +147,14 @@ public class ResizeImages {
             }
         }
 
-        System.out.println();
-        System.out.println("Planned resizes: " + plans.size());
-        System.out.println("Skipped:         " + skips.size());
+        out.println();
+        out.println("Planned resizes: " + plans.size());
+        out.println("Skipped:         " + skips.size());
         if (!plans.isEmpty()) {
-            System.out.println();
-            System.out.println("Planned resizes:");
+            out.println();
+            out.println("Planned resizes:");
             for (Plan p : plans) {
-                System.out.println(String.format(Locale.ROOT, "  %s  (%dx%d, %.2f MB)  →  %s  (%dx%d)",
+                out.println(String.format(Locale.ROOT, "  %s  (%dx%d, %.2f MB)  →  %s  (%dx%d)",
                         p.source().getFileName(),
                         p.originalDims().width(), p.originalDims().height(),
                         p.originalBytes() / 1024.0 / 1024.0,
@@ -172,11 +175,18 @@ public class ResizeImages {
         }
 
         if (shouldApply) {
-            int applied = applyResizes(plans, options);
-            System.out.println("Resized: " + applied + " / " + plans.size());
+            long[] bytes = new long[2]; // [before, after]
+            int applied = applyResizes(plans, options, out, bytes);
+            out.println("Resized: " + applied + " / " + plans.size());
+            if (options.quiet()) {
+                System.out.println(String.format(Locale.ROOT,
+                        "  %d resized, %d failed, %d already small enough   %.1f MB → %.1f MB",
+                        applied, plans.size() - applied, skips.size(),
+                        bytes[0] / 1048576.0, bytes[1] / 1048576.0));
+            }
         } else {
-            System.out.println();
-            System.out.println("Dry run — no files were changed.");
+            out.println();
+            out.println("Dry run — no files were changed.");
         }
     }
 
@@ -187,7 +197,7 @@ public class ResizeImages {
         };
     }
 
-    private int applyResizes(List<Plan> plans, Options options) {
+    private int applyResizes(List<Plan> plans, Options options, PrintStream out, long[] bytes) {
         int applied = 0;
         for (Plan plan : plans) {
             try {
@@ -206,12 +216,14 @@ public class ResizeImages {
                 Files.move(tmp, plan.target(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
                 applied++;
                 long newSize = Files.size(plan.target());
-                System.out.println(String.format(Locale.ROOT, "  ✓ %s  %.2f MB → %.2f MB",
+                bytes[0] += plan.originalBytes();
+                bytes[1] += newSize;
+                out.println(String.format(Locale.ROOT, "  ✓ %s  %.2f MB → %.2f MB",
                         plan.source().getFileName(),
                         plan.originalBytes() / 1024.0 / 1024.0,
                         newSize / 1024.0 / 1024.0));
             } catch (IOException e) {
-                System.err.println("  ✗ failed to resize " + plan.source().getFileName() + ": " + e.getMessage());
+                System.out.println("  ❌ failed to resize " + plan.source().getFileName() + ": " + e.getMessage());
             }
         }
         return applied;
@@ -340,6 +352,7 @@ public class ResizeImages {
         String originalsSubfolder = DEFAULT_ORIGINALS_SUBFOLDER;
         boolean apply = false;
         boolean recursive = false;
+        boolean quiet = false;
 
         for (int i = 0; i < args.length; i++) {
             String arg = args[i];
@@ -349,6 +362,8 @@ public class ResizeImages {
                 apply = true;
             } else if (arg.equals("--recursive") || arg.equals("-r")) {
                 recursive = true;
+            } else if (arg.equals("--quiet") || arg.equals("-q")) {
+                quiet = true;
             } else if (arg.equals("--size")) {
                 longSide = presetLongSide(requireValue(args, ++i, "--size"));
             } else if (arg.startsWith("--size=")) {
@@ -383,7 +398,7 @@ public class ResizeImages {
                 throw new UsageException("Only one directory can be processed at a time.");
             }
         }
-        return new Options(directory, longSide, quality, outputMode, subfolder, originalsSubfolder, apply, recursive);
+        return new Options(directory, longSide, quality, outputMode, subfolder, originalsSubfolder, apply, recursive, quiet);
     }
 
     static int presetLongSide(String preset) {
@@ -529,6 +544,7 @@ public class ResizeImages {
                   --output <mode>     'overwrite' or 'subfolder'. Default (interactive): prompt.
                   --subfolder <name>  Subfolder name if --output=subfolder. Default: 'resized'
                   --recursive, -r     Also process subdirectories.
+                  --quiet, -q         Print one summary line instead of every file.
                   --apply             Actually perform the resizes (default is dry-run).
                   --help              Show this help.
 
@@ -557,15 +573,15 @@ public class ResizeImages {
     }
 
     record Options(Path directory, Integer longSide, float quality, OutputMode outputMode,
-                   String subfolder, String originalsSubfolder, boolean apply, boolean recursive) {
+                   String subfolder, String originalsSubfolder, boolean apply, boolean recursive, boolean quiet) {
         Options withDirectory(Path newDirectory) {
-            return new Options(newDirectory, longSide, quality, outputMode, subfolder, originalsSubfolder, apply, recursive);
+            return new Options(newDirectory, longSide, quality, outputMode, subfolder, originalsSubfolder, apply, recursive, quiet);
         }
         Options withLongSide(Integer newLongSide) {
-            return new Options(directory, newLongSide, quality, outputMode, subfolder, originalsSubfolder, apply, recursive);
+            return new Options(directory, newLongSide, quality, outputMode, subfolder, originalsSubfolder, apply, recursive, quiet);
         }
         Options withOutputMode(OutputMode newMode) {
-            return new Options(directory, longSide, quality, newMode, subfolder, originalsSubfolder, apply, recursive);
+            return new Options(directory, longSide, quality, newMode, subfolder, originalsSubfolder, apply, recursive, quiet);
         }
     }
 
