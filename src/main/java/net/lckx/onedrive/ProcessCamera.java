@@ -29,7 +29,7 @@ import net.lckx.describe.ResizeVideos;
 public class ProcessCamera {
 
     enum Profile {
-        MEMORY(2500, 1280, 26, 4000, "photos 2500 px (A5), videos 720p, compact (CRF 26, max 4 Mbit/s)"),
+        MEMORY(2500, 1280, 26, 6000, "photos 2500 px (A5), videos 720p, compact (CRF 26, max 6 Mbit/s)"),
         SHOW(3840, 1920, 23, 0, "photos 3840 px (4K screen), videos 1080p (CRF 23)");
 
         final int photoLongSide;
