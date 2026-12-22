@@ -533,6 +533,7 @@ public class DescribeGarminFile {
                 else if (a.openWater != null && a.openWater.differs()) jsonNum(j, "correctedDistance", a.openWater.distance());
                 jsonNum(j, "duration", at(s, "duration"));
                 jsonNum(j, "calories", at(s, "calories"));
+                jsonNum(j, "elevationGain", at(s, "elevationGain"));
                 jsonNum(j, "averageHR", at(s, "averageHR"));
                 jsonNum(j, "trainingEffect", at(s, "trainingEffect"));
                 j.append('}');
@@ -2085,6 +2086,8 @@ public class DescribeGarminFile {
                     // Pace units for running/walking (min/km) and swimming (min/100 m); "5:00" or "5.0" both work.
                     .append("<select id=\"sunit\" onchange=\"updUnit();filterRows()\"><option value=\"kmh\">km/h</option>")
                     .append("<option value=\"km\">min/km</option><option value=\"100\">min/100 m</option></select></label>")
+                    .append("<label>").append(t("Elevation gain", "Hoogtemeters")).append(" <input id=\"emin\" type=\"text\" inputmode=\"numeric\" placeholder=\"min\" oninput=\"filterRows()\">")
+                    .append(" – <input id=\"emax\" type=\"text\" inputmode=\"numeric\" placeholder=\"max\" oninput=\"filterRows()\"> m</label>")
                     .append("<label>").append(t("From", "Van")).append(" <input id=\"dfrom\" type=\"date\" onchange=\"filterRows()\"></label>")
                     .append("<label>").append(t("to", "tot")).append(" <input id=\"dto\" type=\"date\" onchange=\"filterRows()\"></label><span class=\"ranges\">")
                     .append("<a href=\"#\" data-range=\"30\" onclick=\"return setRange('30')\" data-nl=\"Laatste 30 dagen\">Last 30 days</a>")
@@ -2119,7 +2122,7 @@ public class DescribeGarminFile {
                 h.append("<section class=\"card month\"><h2 data-nl=\"").append(monthNl(first)).append(" ").append(first.getYear()).append("\">")
                         .append(first.getMonth().getDisplayName(TextStyle.FULL, Locale.ENGLISH))
                         .append(" ").append(first.getYear()).append("</h2><p class=\"sub\" data-nl=\"").append(esc(t.line(true))).append("\">").append(t.line(false)).append("</p>")
-                        .append("<div class=\"scroll\"><table><thead><tr><th>Date</th><th>Day</th><th>Activities</th><th>Distance</th><th>Pace / speed</th>")
+                        .append("<div class=\"scroll\"><table><thead><tr><th>Date</th><th>Day</th><th>Activities</th><th>Distance</th><th>Pace / speed</th><th>Climbed</th>")
                         .append("<th>Activity time</th><th>Activity kcal</th><th>Steps</th><th>Sleep score</th><th>Sleep</th>")
                         .append("<th>Resting HR</th><th>HRV</th><th>Body battery max</th><th>Avg stress</th></tr></thead><tbody>");
                 for (Entry e : m.getValue()) row(h, e);
@@ -2155,6 +2158,8 @@ public class DescribeGarminFile {
             // One line per activity, aligned with the activity names, instead of a day total.
             StringBuilder dists = new StringBuilder("<div class=\"stack dists\">");
             StringBuilder paces = new StringBuilder("<div class=\"stack paces\">");
+            StringBuilder elevs = new StringBuilder("<div class=\"stack elevs\">");
+            double elev = 0;
             for (int ai = 0; ai < acts.size(); ai++) {
                 Object o = acts.get(ai);
                 dist += numOr(distanceOf(o), 0);
@@ -2170,6 +2175,7 @@ public class DescribeGarminFile {
                         .append(esc(sportGroup(str(at(o, "sport"))))).append("\" data-dist=\"")
                         .append(d == null ? 0 : Math.round(d)).append("\" data-kmh=\"").append(Math.round(kmh * 100) / 100.0)
                         .append("\" data-dur=\"").append(dur == null ? 0 : Math.round(dur))
+                        .append("\" data-elev=\"").append(Math.round(numOr(at(o, "elevationGain"), 0)))
                         .append("\" data-start=\"").append(esc(str(at(o, "start"))))
                         .append("\" title=\"").append(esc(sportName(str(at(o, "sport")))))
                         .append(kmh > 0 ? " · " + fmtNum(kmh, 1) + " km/h" : "").append("\">")
@@ -2180,17 +2186,22 @@ public class DescribeGarminFile {
                                       + (garmin == null ? "–" : fmtDist(garmin)) + "\">≈ " + fmtDist(d) + "</span>"
                         : "<span>" + fmtDist(d) + "</span>");
                 paces.append("<span>").append(kmh > 0 ? esc(paceOrSpeed(str(at(o, "sport")), kmh)) : "<span class=\"muted\">–</span>").append("</span>");
+                double up = numOr(at(o, "elevationGain"), 0);
+                elev += up;
+                elevs.append("<span>").append(up >= 1 ? fmtNum(up, 0) + " m" : "<span class=\"muted\">–</span>").append("</span>");
             }
             names.append("</div>");
             dists.append("</div>");
             paces.append("</div>");
+            elevs.append("</div>");
             Double steps = num(s.get("steps"));
             h.append("<tr data-date=\"").append(e.date).append("\" data-steps=\"").append(steps == null ? 0 : Math.round(steps))
                     .append("\"><td><a href=\"").append(esc(e.href)).append("\">").append(e.date).append("</a></td><td>")
                     .append(e.date.getDayOfWeek().getDisplayName(TextStyle.SHORT, Locale.ENGLISH)).append("</td><td>")
                     .append(acts.isEmpty() ? "<span class=\"muted\">rest day</span>" : names).append("</td><td class=\"num\"")
                     .append(dist > 0 ? " data-value=\"" + Math.round(dist) + "\">" + dists : ">").append("</td><td class=\"num\">")
-                    .append(dist > 0 ? paces : "").append("</td><td class=\"num\">").append(time > 0 ? fmtDur(time) : "")
+                    .append(dist > 0 ? paces : "").append("</td><td class=\"num\"")
+                    .append(elev >= 1 ? " data-value=\"" + Math.round(elev) + "\">" + elevs : ">").append("</td><td class=\"num\">").append(time > 0 ? fmtDur(time) : "")
                     .append("</td><td class=\"num\">").append(kcal > 0 ? fmtNum(kcal, 0) : "").append("</td><td class=\"num\">")
                     .append(cell(s, "steps", 0)).append("</td><td class=\"num\">").append(cell(s, "sleepScore", 0))
                     .append("</td><td class=\"num\">").append(num(s.get("sleepSeconds")) == null ? "" : fmtDur(num(s.get("sleepSeconds"))))
@@ -3611,7 +3622,7 @@ public class DescribeGarminFile {
                 "Software", "Software", "Source", "Bron", "Battery", "Batterij", "Event", "Gebeurtenis", "Data", "Gegevens",
                 "Impact", "Effect", "Feedback", "Feedback", "Score", "Score", "Level", "Niveau", "Recovery time", "Hersteltijd",
                 "HRV", "HRV", "Load (ACWR)", "Belasting (ACWR)", "Stress history", "Stressgeschiedenis", "Sleep history", "Slaapgeschiedenis",
-                "Date", "Datum", "Day", "Dag", "Pace / speed", "Tempo / snelheid", "Activity kcal", "Activiteit kcal", "Body battery max", "Body Battery max.",
+                "Date", "Datum", "Day", "Dag", "Pace / speed", "Tempo / snelheid", "Climbed", "Hoogtemeters", "Activity kcal", "Activiteit kcal", "Body battery max", "Body Battery max.",
                 "Max speed", "Max. snelheid", "Avg speed (ext)", "Gem. snelheid (ext)", "Trackpoints", "Trackpunten",
                 // details
                 "Garmin Connect summary — all fields", "Garmin Connect-samenvatting — alle velden",
@@ -3910,7 +3921,7 @@ public class DescribeGarminFile {
             #calendar .ranges{align-items:center}#calendar .ranges a{min-width:34px;text-align:center}
             #calYear{padding:3px 8px;border:1px solid var(--line);border-radius:999px;background:var(--card);color:var(--fg);font:inherit;font-size:13px}
             html[lang=nl] #totals.filtered .tile .l::after{content:" · selectie"}
-            .acts .dim,.dists .dim,.paces .dim{opacity:.35}
+            .acts .dim,.dists .dim,.paces .dim,.elevs .dim{opacity:.35}
             .src{display:inline-block;font-size:10.5px;font-weight:700;letter-spacing:.03em;padding:0 6px;border-radius:5px;color:#fff;vertical-align:1px;line-height:17px}
             .src-fit{background:var(--fit)}.src-tcx{background:var(--tcx)}.src-gpx{background:var(--gpx)}.src-json{background:var(--json)}.src-wellness{background:var(--wellness)}
             .from{font-size:13px;color:var(--muted);margin:14px 0 6px}
@@ -3988,8 +3999,9 @@ public class DescribeGarminFile {
             var F={q:document.getElementById('q'),sport:document.getElementById('sport'),
               min:document.getElementById('dmin'),max:document.getElementById('dmax'),
               smin:document.getElementById('smin'),smax:document.getElementById('smax'),su:document.getElementById('sunit'),
+              emin:document.getElementById('emin'),emax:document.getElementById('emax'),
               from:document.getElementById('dfrom'),to:document.getElementById('dto')};
-            var KEYS=['q','sport','min','max','smin','smax','su','from','to'];
+            var KEYS=['q','sport','min','max','smin','smax','su','emin','emax','from','to'];
             function val(el){var v=parseFloat(el.value.replace(',','.'));return isNaN(v)?null:v;}
             function km(el){var v=val(el);return v===null?null:v*1000;}
             // A pace as minutes: "5:30" or "5.5".
@@ -4024,8 +4036,8 @@ public class DescribeGarminFile {
             function setTile(id,v){var e=document.getElementById(id);if(e)e.textContent=v===null?ALL[id]:v;}
             function filterRows(){
               var q=F.q.value.toLowerCase().trim(),sp=F.sport.value,mn=km(F.min),mx=km(F.max),
-                  sr=speedRange(),smn=sr[0],smx=sr[1],from=F.from.value,to=F.to.value,
-                  act=!!sp||mn!==null||mx!==null||smn!==null||smx!==null,any=act||!!q||!!from||!!to,
+                  sr=speedRange(),smn=sr[0],smx=sr[1],emn=val(F.emin),emx=val(F.emax),from=F.from.value,to=F.to.value,
+                  act=!!sp||mn!==null||mx!==null||smn!==null||smx!==null||emn!==null||emx!==null,any=act||!!q||!!from||!!to,
                   n=0,tot=0,dur=0,steps=0,days=0,gc={},tc={},recs=[],
       // A pace only makes sense for the sports measured in it; other sports never match a pace filter.
       pg=smn===null&&smx===null?null:F.su.value==='km'?['running','walking']:F.su.value==='100'?['swimming']:null;
@@ -4034,13 +4046,13 @@ public class DescribeGarminFile {
                 s.querySelectorAll('tbody tr').forEach(function(r){
                   var rowActs=[];
       var dt=r.dataset.date||'',ok=(!from||dt>=from)&&(!to||dt<=to)&&(!q||r.textContent.toLowerCase().indexOf(q)>=0),hit=0,d=0,t=0;
-                  var dl=r.querySelectorAll('.dists > span'),pl=r.querySelectorAll('.paces > span');
+                  var dl=r.querySelectorAll('.dists > span'),pl=r.querySelectorAll('.paces > span'),el2=r.querySelectorAll('.elevs > span');
                   r.querySelectorAll('a.act').forEach(function(a,i){
-                    var dist=parseFloat(a.dataset.dist||'0'),v=parseFloat(a.dataset.kmh||'0'),
-                        other=(mn===null||dist>=mn)&&(mx===null||dist<=mx)&&(smn===null||(v>0&&v>=smn))&&(smx===null||(v>0&&v<=smx))
+                    var dist=parseFloat(a.dataset.dist||'0'),v=parseFloat(a.dataset.kmh||'0'),el=parseFloat(a.dataset.elev||'0'),
+                        other=(mn===null||dist>=mn)&&(mx===null||dist<=mx)&&(smn===null||(v>0&&v>=smn))&&(smx===null||(v>0&&v<=smx))&&(emn===null||el>=emn)&&(emx===null||el<=emx)
               &&(!pg||pg.indexOf(a.dataset.group)>=0),
                         m=other&&(!sp||(typ!==null?a.dataset.sport===typ:a.dataset.group===sp));
-                    [a,dl[i],pl[i]].forEach(function(x){if(x)x.classList.toggle('dim',act&&!m);});
+                    [a,dl[i],pl[i],el2[i]].forEach(function(x){if(x)x.classList.toggle('dim',act&&!m);});
                     // The activity tiles count everything that passes the other filters, so they show what each sport adds.
                     if(ok&&other){gc[a.dataset.group]=(gc[a.dataset.group]||0)+1;tc[a.dataset.sport]=(tc[a.dataset.sport]||0)+1;}
                     if(m){hit++;d+=dist;t+=parseFloat(a.dataset.dur||'0');
@@ -4073,7 +4085,7 @@ public class DescribeGarminFile {
                 all.textContent=L('🗺 all activities on the map','🗺 alle activiteiten op de kaart');st.appendChild(all);
                 var hint=document.createElement('span');hint.className='muted';hint.textContent=L(' · filter first to see only those',' · filter eerst om alleen die te zien');st.appendChild(hint);}
               var p=new URLSearchParams();
-              if(sp)p.set('sport',sp);['min','max','smin','smax','from','to'].forEach(function(k){if(F[k].value)p.set(k,F[k].value);});
+              if(sp)p.set('sport',sp);['min','max','smin','smax','emin','emax','from','to'].forEach(function(k){if(F[k].value)p.set(k,F[k].value);});
               if((F.smin.value||F.smax.value)&&F.su.value!=='kmh')p.set('su',F.su.value);
               if(q)p.set('q',F.q.value);
               var h=p.toString();history.replaceState(null,'',h?'#'+h:location.pathname+location.search);
