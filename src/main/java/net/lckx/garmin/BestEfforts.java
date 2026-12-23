@@ -529,6 +529,14 @@ public final class BestEfforts {
             .top .site-nav{flex:1 1 auto;justify-content:flex-end;--site-active-bg:var(--run);--site-active-fg:var(--night)}
             main{max-width:1180px;margin:0 auto;padding:0 28px}
             .hero{padding:64px 0 20px}
+            /* ---- running | cycling */
+            .tabs{display:flex;gap:6px;margin:28px 0 0;padding:4px;border:1px solid var(--rule);border-radius:999px;width:max-content;max-width:100%}
+            .tabs[hidden]{display:none}
+            .tabs button{font:600 16px/1 var(--text);color:var(--fog);background:transparent;border:0;border-radius:999px;padding:10px 20px;cursor:pointer}
+            .tabs button:hover{color:var(--moon)}
+            .tabs button[aria-selected=true]{background:var(--run);color:#fff}
+            .tabs button[data-tab=ride][aria-selected=true]{background:var(--ride)}
+            #pane-ride section.part{padding-top:40px}
             section.part{padding:100px 0 20px}
             /* ---- the stopwatches */
             .watches{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:30px 30px;margin:40px 0 0}
@@ -612,6 +620,11 @@ public final class BestEfforts {
             <header class="top"><p class="title"><span class="t" data-nl="Beste prestaties">Best efforts</span> <span>{{LABEL}}</span></p>
               {{NAV}}</header>
             <main>
+              <nav class="tabs" id="tabs" role="tablist" aria-label="Sport" hidden>
+                <button type="button" role="tab" id="tab-run" aria-controls="pane-run" data-tab="run" data-nl="🏃 Lopen">🏃 Running</button>
+                <button type="button" role="tab" id="tab-ride" aria-controls="pane-ride" data-tab="ride" data-nl="🚴 Fietsen">🚴 Cycling</button>
+              </nav>
+              <div id="pane-run" role="tabpanel" aria-labelledby="tab-run">
               <section class="hero" aria-labelledby="heroTitle">
                 <h1 id="heroTitle" data-nl="Je snelste, tot nu toe">Your fastest, so far</h1>
                 <p class="lede" id="heroLede"></p>
@@ -641,6 +654,8 @@ public final class BestEfforts {
                   <div class="scroll"><table class="py" id="perYearTable"></table></div>
                 </div>
               </section>
+              </div>
+              <div id="pane-ride" role="tabpanel" aria-labelledby="tab-ride" hidden>
               <section class="part ride" id="bike" aria-labelledby="bikeTitle" hidden>
                 <h2 id="bikeTitle" data-nl="Op de fiets">On the bike</h2>
                 <p class="lede" data-nl="De snelste 20, 40 en 100 km binnen elke buitenrit, als gemiddelde snelheid. Ritten binnen tellen niet mee:
@@ -649,6 +664,7 @@ public final class BestEfforts {
                 <div class="watches" id="rideWatches"></div>
                 <div class="charts" id="rideCharts" style="margin-top:56px"></div>
               </section>
+              </div>
               <footer><span data-nl="Gemaakt uit je Garmin-bestanden op {{UPDATED_NL}}. De afstand is wat het horloge mat (TCX), of het GPS-spoor als het
                 horloge er geen heeft. Tijden zijn bruto: een stop binnen het stuk telt mee.">Built from your Garmin files on {{UPDATED}}. Distance is what the watch measured (TCX), or the GPS track when the
                 watch has none. Times are elapsed: a stop inside the stretch counts.</span></footer>
@@ -853,6 +869,17 @@ public final class BestEfforts {
             // ---- on the bike
             if(RIDES[0].length){
               document.getElementById('bike').hidden=false;
+              // Running and cycling as tabs; the choice is kept (and #fietsen / #cycling opens the bike tab).
+              var TABKEY='garmin-best-efforts-tab',tabs=document.getElementById('tabs');tabs.hidden=false;
+              function showTab(t,keep){tabs.querySelectorAll('button').forEach(function(b){var on=b.dataset.tab==t;b.setAttribute('aria-selected',on);b.tabIndex=on?0:-1});
+                document.getElementById('pane-run').hidden=t!='run';document.getElementById('pane-ride').hidden=t!='ride';
+                if(keep){try{localStorage.setItem(TABKEY,t)}catch(e){}history.replaceState(null,'',t=='ride'?'#'+L('cycling','fietsen'):location.pathname+location.search)}}
+              tabs.addEventListener('click',function(ev){var b=ev.target.closest('button[data-tab]');if(b)showTab(b.dataset.tab,true)});
+              tabs.addEventListener('keydown',function(ev){if(ev.key!='ArrowLeft'&&ev.key!='ArrowRight')return;
+                var t=tabs.querySelector('[aria-selected=true]').dataset.tab=='run'?'ride':'run';showTab(t,true);tabs.querySelector('[data-tab='+t+']').focus()});
+              var start='run';try{start=localStorage.getItem(TABKEY)||'run'}catch(e){}
+              if(/^#(fietsen|cycling|ride)$/.test(location.hash))start='ride';else if(/^#(lopen|running|run)$/.test(location.hash))start='run';
+              showTab(start=='ride'?'ride':'run',false);
               document.getElementById('rideWatches').innerHTML=RIDE.map(function(d,k){return watch(best(RIDES[k]),d,'speed',RIDES[k])}).join('');
               var rh=document.getElementById('rideCharts');
               RIDE.forEach(function(d,k){chart(rh,RIDES[k],d,RIDEC,'speed')});

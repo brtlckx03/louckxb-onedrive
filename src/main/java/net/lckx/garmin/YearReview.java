@@ -13,7 +13,7 @@ import static net.lckx.garmin.DescribeGarminFile.jsStr;
 /**
  * "Year in review": one year told as a story of full-screen cards, to step through with the family.
  * <p>
- * Total distance and hours against the year before, the sport split, the biggest week, the longest activity, the place
+ * Total distance and hours against the year before, the metres climbed, the sport split, the biggest week, the longest activity, the place
  * visited most and the places that were new, the earliest start and latest finish, the longest streak, the biggest
  * month, every route of the year drawn as glowing lines, steps and sleep, and a closing card.
  * <p>
@@ -77,7 +77,8 @@ public final class YearReview {
                 + BODY.replace("{{LABEL}}", esc(label)).replace("{{NAV}}", Site.nav(PAGE_FILE, 0))
                 + "<script src=\"" + HEATMAP_DATA + "\"></script><script src=\"" + YEARS_DATA + "\"></script>"
                 + "<script>window.WHO=" + jsStr(label) + ";</script>"
-                + "<script>" + JS + "</script></body></html>";
+                // JS goes in as a value, not a constant: inlined in the concatenation it would pass the 64 KB constant limit.
+                + "<script>" + String.valueOf(JS) + "</script></body></html>";
     }
 
     private static final String CSS = """
@@ -326,7 +327,7 @@ public final class YearReview {
             // ---- every activity, and the GPS tracks for the ones that have one
             var ACTS=[],BYDAY={};
             DAYS.forEach(function(d){BYDAY[d[0]]=d;d[6].forEach(function(a){
-              ACTS.push({date:d[0],y:+d[0].slice(0,4),n:dayNo(d[0]),sport:a[0],c:cls(a[1]),start:a[2],h:hourOf(a[2]),m:a[3]||0,secs:a[4]||0,
+              ACTS.push({date:d[0],y:+d[0].slice(0,4),n:dayNo(d[0]),sport:a[0],c:cls(a[1]),start:a[2],h:hourOf(a[2]),m:a[3]||0,secs:a[4]||0,up:a[6]||0,
                 name:(a[5]||'').trim(),place:placeOf(a[5])})})});
             var TRK={},TRACKS=[];
             (window.HEATMAP||[]).forEach(function(r){if(!r[7]||!r[7].length)return;
@@ -441,6 +442,31 @@ public final class YearReview {
                 cards.push({c:top,label:T('Distance','Afstand'),fact:[T('Distance','Afstand'),fmtInt(km)+NB+'km'],
                   html:words(T('Altogether you covered','In totaal legde je'),Math.round(km),T('kilometres'+so,'kilometer af'+(partial?', tot nu toe':'')),say)
                   +'<div class="vis"><svg viewBox="0 0 '+W+' '+(rows.length*120-30)+'" role="img" aria-label="'+T('Kilometres and hours compared with the year before','Kilometers en uren tegenover het jaar ervoor')+'">'+s+'</svg></div>'})})();
+
+              // 2b. metres climbed: against the year before, the climbiest activity and a bar per month
+              (function(){var up=sum(acts,function(a){return a.up});if(up<100)return;
+                var pup=sum(prev,function(a){return a.up}),big=acts.filter(function(a){return a.up<6000})
+                  .reduce(function(m,a){return !m||a.up>m.up?a:m},null);
+                var HILLS=[[8849,T('Mount Everest','de Mount Everest')],[4806,T('Mont Blanc','de Mont Blanc')],[1910,T('Mont Ventoux','de Mont Ventoux')]],say='';
+                for(var i=0;i<HILLS.length;i++){var h=HILLS[i],x=up/h[0];if(x>=1){
+                  say=T('That’s <b>'+(x>=10?fmtInt(x):dec(x.toFixed(1)))+' times</b> '+h[1]+' from sea level to the top.',
+                    'Dat is <b>'+(x>=10?fmtInt(x):dec(x.toFixed(1)))+' keer</b> '+h[1]+' van zeeniveau tot de top.');break}}
+                if(!say)say=T('Belgium’s highest point, Signal de Botrange, is 694 m.','Het hoogste punt van België, Signal de Botrange, is 694 m.');
+                if(pup>0){var p=Math.round((up/pup-1)*100),when=partial?T('by this time in '+(Y-1),'in '+(Y-1)+' rond deze tijd'):T('in ','in ')+(Y-1);
+                  say+=Math.abs(p)<3?T(' About as much as '+when+'.',' Ongeveer evenveel als '+when+'.')
+                    :T(' <b>'+Math.abs(p)+'% '+(p>0?'more':'less')+'</b> than '+when+'.',' <b>'+Math.abs(p)+'% '+(p>0?'meer':'minder')+'</b> dan '+when+'.')}
+                if(big&&big.up>=50)say+=T(' The most in one go: '+fmtInt(big.up)+NB+'m',' Het meest in één keer: '+fmtInt(big.up)+NB+'m')
+                  +(big.name?', '+q(big.name):'')+T(' on ',' op ')+fmtDate(big.date)+'. <a href="'+href(big.date,big.id)+'">'+T('Open that day','Bekijk die dag')+'</a>';
+                var mo=[];for(var m=0;m<12;m++){var o={up:0};ORDER.forEach(function(c){o[c]=0});mo.push(o)}
+                acts.forEach(function(a){var o=mo[+a.date.slice(5,7)-1];o.up+=a.up;o[a.c]+=a.up});
+                var mx=Math.max.apply(null,mo.map(function(o){return o.up})),W=600,H=230,s='';
+                mo.forEach(function(o,i){var x=i*50+6,y=H-26;ORDER.forEach(function(c){if(!o[c])return;var h=o[c]/mx*(H-70);
+                  s+='<rect x="'+x+'" y="'+(y-h).toFixed(1)+'" width="36" height="'+h.toFixed(1)+'" fill="'+COLOR[c]+'" opacity="'+(o.up==mx?1:.45)+'"/>';y-=h});
+                  if(o.up==mx)s+='<text class="lbl" x="'+(x+18)+'" y="'+(H-26-(H-70)-12)+'" text-anchor="middle">'+fmtInt(o.up)+'</text>';
+                  s+='<text class="tick" x="'+(x+18)+'" y="'+H+'" text-anchor="middle">'+MONTHS[i].charAt(0).toUpperCase()+'</text>'});
+                cards.push({c:dominant(acts,function(a){return a.up}),label:T('Climbing','Hoogtemeters'),fact:[T('Climbed','Hoogtemeters'),fmtInt(up)+NB+'m'],
+                  html:words(T('Uphill, all year long','Bergop, het hele jaar door'),Math.round(up),T('metres climbed'+so,'hoogtemeters'+so),say)
+                  +'<div class="vis"><svg viewBox="0 0 '+W+' '+(H+4)+'" role="img" aria-label="'+T('Metres climbed per month','Hoogtemeters per maand')+'">'+s+'</svg></div>'})})();
 
               // 3. the sport split
               (function(){var tk=sum(ORDER,function(c){return byC[c].km});if(!tk)return;

@@ -26,7 +26,7 @@ final class Records {
         for (var e : DescribeGarminFile.Overview.entries()) {
             for (Object o : DescribeGarminFile.Overview.shown(e.summary())) {
                 String sport = str(at(o, "sport"));
-                Double d = DescribeGarminFile.Overview.distanceOf(o), dur = num(at(o, "duration"));
+                Double d = DescribeGarminFile.Overview.distanceOf(o), dur = num(at(o, "duration")), up = ElevationCorrection.gainOf(o);
                 boolean norec = DescribeGarminFile.Overview.notARecord(sport, e.date().toString(), str(at(o, "start")))
                         || Boolean.TRUE.equals(at(o, "norecord"));
                 if (n++ > 0) data.append(',');
@@ -34,7 +34,8 @@ final class Records {
                         .append(jsStr(e.href() + "#act" + DescribeGarminFile.Overview.sectionOf(e.summary(), o))).append(',')
                         .append(jsStr(str(at(o, "name")))).append(',').append(jsStr(DescribeGarminFile.Overview.sportGroup(sport))).append(',')
                         .append(d == null || d.isNaN() ? 0 : Math.round(d)).append(',').append(dur == null || dur.isNaN() ? 0 : Math.round(dur))
-                        .append(',').append(norec ? 1 : 0).append(',').append(swimBests(o)).append(']');
+                        .append(',').append(norec ? 1 : 0).append(',').append(swimBests(o)).append(',')
+                        .append(Math.round(up)).append(']');
             }
         }
         data.append(']');
@@ -62,8 +63,8 @@ final class Records {
                 + "<style>" + DescribeGarminFile.CSS + CSS + "</style></head><body><main>" + Site.nav(PAGE_FILE, 0)
                 + "<header><h1>Records</h1><p class=\"sub\" id=\"span\"></p></header>"
                 + "<section class=\"card\"><h2 data-nl=\"Afstand en tijd per jaar\">Distance and time per year</h2>"
-                + "<p class=\"sub\" data-nl=\"Alles wat je per sport deed, per jaar; het grootste jaar van elke sport is gemarkeerd.\">"
-                + "Everything you did per sport, year by year; each sport’s biggest year is marked.</p>"
+                + "<p class=\"sub\" data-nl=\"Alles wat je per sport deed, per jaar, met de hoogtemeters; het grootste jaar van elke sport is gemarkeerd.\">"
+                + "Everything you did per sport, year by year, with the metres climbed; each sport’s biggest year is marked.</p>"
                 + "<div class=\"scroll\" id=\"totals\"></div></section>"
                 + "<section class=\"card\"><h2 data-nl=\"De beste van elk jaar\">Each year’s best</h2>"
                 + "<p class=\"sub\" data-nl=\"De beste van alle jaren is gemarkeerd. Klik op een waarde om de activiteit te openen.\">"
@@ -95,7 +96,7 @@ final class Records {
     private static final String JS = """
             (function(){
             var ACTS=window.ACTS.map(function(r){return {date:r[0],href:r[1],name:r[2],group:r[3],dist:r[4],dur:r[5],norec:r[6],
-              kmh:r[4]>0&&r[5]>0?r[4]/r[5]*3.6:0,sb:r[7]||{}};});
+              kmh:r[4]>0&&r[5]>0?r[4]/r[5]*3.6:0,sb:r[7]||{},up:r[8]||0};});
             function fmtKm(m){if(m<1000)return Math.round(m)+' m';var p=(m/1000).toFixed(2).split('.');return fmtInt(+p[0])+'.'+p[1]+' km';}
             function fmtDur(s){s=Math.round(s);var h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;
               return (h?h+':'+(m<10?'0':''):'')+m+':'+(x<10?'0':'')+x;}
@@ -109,15 +110,18 @@ final class Records {
             function paceStr(kmh,per100){return fmtDur((per100?360:3600)/kmh)+(per100?' /100 m':' /km');}
             var RECORDS=[
               {label:'Longest run',nl:'Langste loop',h:['Run','longest','Loop','langste'],g:'running',by:'dist'},
+              {label:'Most climbing in a run',nl:'Meeste hoogtemeters in een loop',h:['Run','most climbing','Loop','meeste hoogtemeters'],g:'running',by:'up'},
               {label:'Fastest run, 5 km or more',nl:'Snelste loop, 5 km of meer',h:['Run','fastest ≥ 5 km','Loop','snelste ≥ 5 km'],g:'running',min:5000,by:'kmh'},
               {label:'Fastest run, 10 km or more',nl:'Snelste loop, 10 km of meer',h:['Run','fastest ≥ 10 km','Loop','snelste ≥ 10 km'],g:'running',min:10000,by:'kmh'},
               {label:'Fastest half marathon or more',nl:'Snelste halve marathon of meer',h:['Run','fastest ≥ half','Loop','snelste ≥ halve'],g:'running',min:21000,by:'kmh'},
               {label:'Fastest marathon or more',nl:'Snelste marathon of meer',h:['Run','fastest ≥ marathon','Loop','snelste ≥ marathon'],g:'running',min:42000,by:'kmh'},
               {label:'Longest ride',nl:'Langste rit',h:['Ride','longest','Rit','langste'],g:'cycling',by:'dist'},
+              {label:'Most climbing in a ride',nl:'Meeste hoogtemeters in een rit',h:['Ride','most climbing','Rit','meeste hoogtemeters'],g:'cycling',by:'up'},
               {label:'Fastest ride, 40 km or more',nl:'Snelste rit, 40 km of meer',h:['Ride','fastest ≥ 40 km','Rit','snelste ≥ 40 km'],g:'cycling',min:40000,by:'kmh'},
               {label:'Fastest ride, 100 km or more',nl:'Snelste rit, 100 km of meer',h:['Ride','fastest ≥ 100 km','Rit','snelste ≥ 100 km'],g:'cycling',min:100000,by:'kmh'},
               {label:'Longest indoor ride',nl:'Langste indoorrit',h:['Indoor ride','longest','Indoorrit','langste'],g:'indoor_cycling',by:'dur'},
               {label:'Longest walk or hike',nl:'Langste wandeling of tocht',h:['Walk','longest','Wandeling','langste'],g:'walking',by:'dist'},
+              {label:'Most climbing in a walk or hike',nl:'Meeste hoogtemeters in een wandeling',h:['Walk','most climbing','Wandeling','meeste hoogtemeters'],g:'walking',by:'up'},
               {label:'Longest swim',nl:'Langste zwembeurt',h:['Swim','longest','Zwemmen','langste'],g:'swimming',by:'dist'},
               {label:'Fastest swim, 1 km or more',nl:'Snelste zwembeurt, 1 km of meer',h:['Swim','fastest ≥ 1 km','Zwemmen','snelste ≥ 1 km'],g:'swimming',min:1000,by:'kmh'},
               {label:'Fastest 50 m swim',nl:'Snelste 50 m zwemmen',h:['Swim','best 50 m','Zwemmen','beste 50 m'],g:'swimming',sb:50},
@@ -133,6 +137,8 @@ final class Records {
               list.forEach(function(x){
                 if(x.norec||x.group!==rec.g||(rec.min&&x.dist<rec.min))return;
                 if(rec.by==='kmh'&&(!(x.kmh>0)||x.kmh>(MAX_KMH[x.group]||999)))return;
+                // More than 6 km of climbing in one go, or more than 25% on average (an obstacle race), is an altimeter glitch, not a record.
+                if(rec.by==='up'&&(x.up>6000||x.up>x.dist*.25))return;
                 var v=x[rec.by];if(!(v>0))return;if(!best||v>best[rec.by])best=x;});
               return best;}
             function recText(rec,b){
@@ -140,8 +146,8 @@ final class Records {
               if(rec.sb){var t=b.sb[rec.sb];return [fmtDur(t),paceStr(rec.sb/t*3.6,true),L('in a swim of ','in een zwembeurt van ')+fmtKm(b.dist)];}
               var per100=b.group==='swimming',pace=b.group==='running'||b.group==='walking'||per100;
               var sp=function(){return pace?paceStr(b.kmh,per100):b.kmh.toFixed(1)+' km/h';};
-              var v=rec.by==='dist'?fmtKm(b.dist):rec.by==='dur'?fmtDur(b.dur):sp();
-              var extra=rec.by==='kmh'?fmtKm(b.dist)+' in '+fmtDur(b.dur):rec.by==='dist'?fmtDur(b.dur)+(b.kmh>0?' · '+sp():''):(b.dist>0?fmtKm(b.dist):'');
+              var v=rec.by==='dist'?fmtKm(b.dist):rec.by==='dur'?fmtDur(b.dur):rec.by==='up'?fmtInt(Math.round(b.up))+' m':sp();
+              var extra=rec.by==='up'?(b.dist>0?fmtKm(b.dist)+' · ':'')+fmtDur(b.dur):rec.by==='kmh'?fmtKm(b.dist)+' in '+fmtDur(b.dur):rec.by==='dist'?fmtDur(b.dur)+(b.kmh>0?' · '+sp():''):(b.dist>0?fmtKm(b.dist):'');
               return [v,extra];}
 
             var by={};ACTS.forEach(function(x){var y=x.date.slice(0,4);(by[y]=by[y]||[]).push(x);});
@@ -169,13 +175,13 @@ final class Records {
             function yearTable(){
               pick.querySelectorAll('a').forEach(function(a){a.classList.toggle('on',a.dataset.g===SP);});
               var cs=cols.filter(function(c){return c[0].g===SP;});
-              var o=['<table class="peryear"><thead><tr><th>'+L('Year','Jaar')+'</th><th class="num">'+L('activities','activiteiten')+'</th><th class="num" title="'+esc(L('Time and distance of all of them together','Tijd en afstand van allemaal samen'))+'">'+L('in total','in totaal')+'</th>'];
+              var o=['<table class="peryear"><thead><tr><th>'+L('Year','Jaar')+'</th><th class="num">'+L('activities','activiteiten')+'</th><th class="num" title="'+esc(L('Time, distance and metres climbed of all of them together','Tijd, afstand en hoogtemeters van allemaal samen'))+'">'+L('in total','in totaal')+'</th>'];
               cs.forEach(function(c){var h=c[0].h;o.push('<th title="'+esc(L(c[0].label,c[0].nl))+'">'+esc(L(h[1],h[3]))+'</th>');});
               o.push('</tr></thead><tbody>');
               // How many of this sport each year; the year with the most is marked like the bests.
               // Their time and distance together; the year with the most time is marked too.
               var cnt={},most=0,tot={},longest=0;years.forEach(function(y){var xs=by[y].filter(function(x){return x.group===SP;});cnt[y]=xs.length;most=Math.max(most,cnt[y]);
-                var t={dur:0,dist:0};xs.forEach(function(x){t.dur+=x.dur||0;t.dist+=x.dist||0;});tot[y]=t;longest=Math.max(longest,t.dur);});
+                var t={dur:0,dist:0,up:0};xs.forEach(function(x){t.dur+=x.dur||0;t.dist+=x.dist||0;t.up+=x.up||0;});tot[y]=t;longest=Math.max(longest,t.dur);});
               years.forEach(function(y){var cells=cs.map(function(c){return bestOf(c[0],by[y]);});
                 // The number opens them in the overview.
                 var n=cnt[y],top=n>0&&n===most;
@@ -184,7 +190,8 @@ final class Records {
                   +esc(L('Show them in the overview','Toon ze in het overzicht')+(top?' · '+L('the year with the most','het jaar met de meeste'):''))+'">'+n+'×</a></td>');
                 var tt=tot[y],most2=tt.dur>0&&tt.dur===longest;
                 o.push('<td class="num'+(most2?' best':'')+'"'+(most2?' title="'+esc(L('the year with the most time','het jaar met de meeste tijd'))+'"':'')+'>'
-                  +(tt.dur>0?fmtHours(tt.dur):'–')+(tt.dist>=1000?'<small>'+fmtInt(Math.round(tt.dist/1000))+' km</small>':'')+'</td>');
+                  +(tt.dur>0?fmtHours(tt.dur):'–')+(tt.dist>=1000?'<small>'+fmtInt(Math.round(tt.dist/1000))+' km</small>':'')
+                  +(SP!=='swimming'&&SP!=='indoor_cycling'&&tt.up>=1?'<small>↑ '+fmtInt(Math.round(tt.up))+' m</small>':'')+'</td>');
                 cells.forEach(function(b,i){if(!b){o.push('<td class="num muted">–</td>');return;}
                   var tx=recText(cs[i][0],b),top=b===cs[i][1];
                   o.push('<td class="num'+(top?' best':'')+'"><a href="'+esc(b.href)+'" title="'
@@ -202,7 +209,7 @@ final class Records {
             function gOf(x){return known[x.group]?x.group:'others';}
             var sum={},used={};
             ACTS.forEach(function(x){var y=x.date.slice(0,4),g=gOf(x),k=y+' '+g,t=y+' total';used[g]=1;
-              [k,t].forEach(function(key){var s=sum[key]=sum[key]||{dist:0,dur:0,n:0,gs:{}};s.dist+=x.dist;s.dur+=x.dur;s.n++;s.gs[x.group]=1;});});
+              [k,t].forEach(function(key){var s=sum[key]=sum[key]||{dist:0,dur:0,up:0,n:0,gs:{}};s.dist+=x.dist;s.dur+=x.dur;s.up+=x.up;s.n++;s.gs[x.group]=1;});});
             // The overview, filtered on that year (and sport).
             function listHref(y,g,s){var p='from='+y+'-01-01&to='+y+'-12-31';
               if(g!=='total')p='sport='+g+'&'+p;
@@ -210,10 +217,12 @@ final class Records {
             var gs=GROUPS.filter(function(g){return used[g[0]];}).concat([['total','Total','Totaal']]);
             // Per column one unit: distance when the sport has distances (from 1 km in a year), else time.
             var byDist={};gs.forEach(function(g){byDist[g[0]]=years.some(function(y){var s=sum[y+' '+g[0]];return s&&s.dist>=1000;});});
+            // Metres climbed, for the columns where something was climbed (at least 1000 m in some year): not swimming or indoors.
+            var byUp={};gs.forEach(function(g){byUp[g[0]]=g[0]!=='swimming'&&g[0]!=='indoor_cycling'&&years.some(function(y){var s=sum[y+' '+g[0]];return s&&s.up>=1000;});});
             var top={};gs.forEach(function(g){years.forEach(function(y){var s=sum[y+' '+g[0]];if(!s)return;
               var v=byDist[g[0]]?s.dist:s.dur,b=top[g[0]];if(!b||v>b.v)top[g[0]]={v:v,y:y};});});
             o=['<table class="peryear"><thead><tr><th>'+L('Year','Jaar')+'</th>'];
-            gs.forEach(function(g){o.push('<th'+(g[0]==='total'?' class="total"':'')+'>'+esc(L(g[1],g[2]))+'<br><small>'+L('distance · time','afstand · tijd')+'</small></th>');});
+            gs.forEach(function(g){o.push('<th'+(g[0]==='total'?' class="total"':'')+'>'+esc(L(g[1],g[2]))+'<br><small>'+(byDist[g[0]]?L('distance · time','afstand · tijd'):L('time','tijd'))+(byUp[g[0]]?L(' · climbed',' · hoogtemeters'):'')+'</small></th>');});
             o.push('</tr></thead><tbody>');
             years.forEach(function(y){o.push('<tr><td><b><a href="'+listHref(y,'total',sum[y+' total'])+'">'+y+'</a></b></td>');
               gs.forEach(function(g){var s=sum[y+' '+g[0]],cls='num'+(g[0]==='total'?' total':'');
@@ -221,8 +230,8 @@ final class Records {
                 var best=top[g[0]]&&top[g[0]].y===y;
                 var km=byDist[g[0]];
                 var main=km?(s.dist>=1000?fmtInt(Math.round(s.dist/1000))+' km':s.dist>0?Math.round(s.dist)+' m':'–'):fmtHours(s.dur);
-                var small=(km?fmtHours(s.dur)+' · ':'')+s.n+'×';
-                o.push('<td class="'+cls+(best?' best':'')+'" title="'+esc(y+' · '+L(g[1],g[2])+': '+s.n+' '+L('activities','activiteiten')+(best?' · '+L('biggest year','grootste jaar'):''))+'">'
+                var small=(km?fmtHours(s.dur)+' · ':'')+s.n+'×'+(byUp[g[0]]&&s.up>=1?'<br>↑ '+fmtInt(Math.round(s.up))+' m':'');
+                o.push('<td class="'+cls+(best?' best':'')+'" title="'+esc(y+' · '+L(g[1],g[2])+': '+s.n+' '+L('activities','activiteiten')+(byUp[g[0]]&&s.up>=1?' · '+fmtInt(Math.round(s.up))+' '+L('m climbed','hoogtemeters'):'')+(best?' · '+L('biggest year','grootste jaar'):''))+'">'
                   +'<a href="'+esc(listHref(y,g[0],s))+'">'+main+'</a><small>'+small+'</small></td>');});
               o.push('</tr>');});
             o.push('</tbody></table>');document.getElementById('totals').innerHTML=o.join('');

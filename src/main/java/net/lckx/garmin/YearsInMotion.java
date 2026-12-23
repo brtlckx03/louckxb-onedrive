@@ -58,7 +58,7 @@ public final class YearsInMotion {
             Map<String, Object> s = e.summary();
             js.append(first ? "\n" : ",\n");
             first = false;
-            // [date, steps, resting HR, HRV, sleep score, sleep seconds, [[sport, group, start, metres, seconds, name], …]]
+            // [date, steps, resting HR, HRV, sleep score, sleep seconds, [[sport, group, start, metres, seconds, name, metres climbed], …]]
             js.append('[').append(jsStr(e.date().toString())).append(',').append(n(s.get("steps"))).append(',')
                     .append(n(s.get("restingHR"))).append(',').append(n(s.get("hrv"))).append(',')
                     .append(n(s.get("sleepScore"))).append(',').append(n(s.get("sleepSeconds"))).append(",[");
@@ -72,7 +72,8 @@ public final class YearsInMotion {
                     js.append(firstAct ? "" : ",").append('[').append(jsStr(sport)).append(',')
                             .append(jsStr(DescribeGarminFile.Overview.sportGroup(sport))).append(',')
                             .append(jsStr(str(a.get("start")))).append(',').append(n(dist)).append(',')
-                            .append(n(a.get("duration"))).append(',').append(jsStr(str(a.get("name")))).append(']');
+                            .append(n(a.get("duration"))).append(',').append(jsStr(str(a.get("name")))).append(',')
+                            .append(n(ElevationCorrection.gainOf(a))).append(']');
                     firstAct = false;
                     icons.put(sport, DescribeGarminFile.sportIcon(sport));
                     activities++;
