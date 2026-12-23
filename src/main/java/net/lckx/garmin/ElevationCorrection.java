@@ -44,7 +44,9 @@ final class ElevationCorrection {
 
     private ElevationCorrection() {}
 
+    /** The overview entries the references were built from: the collection and a stamp of the entries in it. */
     private static Object seen;
+    private static long seenStamp;
     private static Map<String, Double> byGroup = Map.of(), byPlace = Map.of();
 
     /** Garmin's metres climbed, or the estimate where Garmin's cannot be right. */
@@ -52,6 +54,20 @@ final class ElevationCorrection {
         Double up = num(at(activity, "elevationGain"));
         if (up == null) return 0;
         return suspect(activity) ? estimate(activity) : up;
+    }
+
+    /**
+     * Metres really climbed, for totals and records: {@link #gainOf}, but nothing for swims and for indoor or virtual
+     * activities (a Zwift or Tacx climb of the Galibier is not climbing).
+     */
+    static double climbed(Object activity) {
+        return indoor(str(at(activity, "sport"))) ? 0 : gainOf(activity);
+    }
+
+    /** Sports whose metres climbed are not real: swims, indoor, treadmill and virtual activities. */
+    static boolean indoor(String sport) {
+        return sport.contains("indoor") || sport.contains("virtual") || sport.contains("treadmill")
+                || DescribeGarminFile.Overview.sportGroup(sport).equals("swimming");
     }
 
     /** Whether Garmin's number was replaced by an estimate. */
@@ -99,7 +115,11 @@ final class ElevationCorrection {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
-        if (entries == seen) return;
+        // The collection stays the same object when the overview updates a day, so compare the entries too
+        // (an updated day is a new Entry). Only suspect activities get here, so this is cheap enough.
+        long stamp = entries.size();
+        for (var e : entries) stamp = stamp * 31 + System.identityHashCode(e);
+        if (entries == seen && stamp == seenStamp) return;
         Map<String, List<Double>> g = new HashMap<>(), p = new HashMap<>();
         for (var e : entries)
             for (Object o : DescribeGarminFile.Overview.shown(e.summary())) {
@@ -123,6 +143,7 @@ final class ElevationCorrection {
         byPlace = bp;
         COUNTS = counts;
         seen = entries;
+        seenStamp = stamp;
     }
 
     private static List<String> rawWords(String name) {

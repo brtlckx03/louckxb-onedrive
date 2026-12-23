@@ -73,6 +73,15 @@ final class PublishSite {
                     + "; run this from the project folder.");
             System.exit(1);
         }
+        // Everything in the folder that is not part of the site is removed afterwards: never in a folder of something else.
+        if (Files.isDirectory(out) && !Files.exists(out.resolve("robots.txt"))) {
+            try (Stream<Path> s = Files.list(out)) {
+                if (s.findAny().isPresent()) {
+                    System.err.println(out.toAbsolutePath() + " holds other files and was not made by PublishSite; choose an empty folder.");
+                    System.exit(1);
+                }
+            }
+        }
         Files.createDirectories(out);
         Set<Path> keep = new HashSet<>();
         int copied = 0, total = 0;

@@ -95,7 +95,9 @@ public final class BestEfforts {
         try (Stream<Path> s = Files.walk(dir)) {
             for (Path p : (Iterable<Path>) s::iterator) {
                 Matcher m = ACTIVITY_JSON.matcher(p.getFileName().toString());
-                if (!m.matches() || Duplicates.isOldCopy(p.getFileName().toString())) continue;
+                // <month>/corrected/ holds SwimCorrection's files, not activities.
+                if (!m.matches() || Duplicates.isOldCopy(p.getFileName().toString())
+                        || p.getParent() != null && p.getParent().getFileName().toString().equals(SwimCorrection.DIR)) continue;
                 String key = dir.relativize(p).toString().replace('\\', '/');
                 long mtime = mtime(p);
                 Act a = cache.get(key);
@@ -472,9 +474,11 @@ public final class BestEfforts {
     // ---- output --------------------------------------------------------------------------------------------
 
     /** One activity per outing: the second recording of the same outing ({@link Duplicates}) is left out. */
+    /** Without the second recordings, oldest first (the Strava imports sort after the Garmin months by path). */
     private static List<Act> withoutDuplicates(Iterable<Act> all) {
         List<Act> out = new ArrayList<>();
         for (Act a : all) if (!Duplicates.isDuplicate(a.id)) out.add(a);
+        out.sort(java.util.Comparator.comparing((Act a) -> a.date).thenComparing(a -> a.start));
         return out;
     }
 
@@ -482,7 +486,7 @@ public final class BestEfforts {
         StringBuilder run = new StringBuilder(), ride = new StringBuilder(), walk = new StringBuilder();
         Map<String, String> icons = new TreeMap<>();
         for (Act a : acts) {
-            if (a.kind.isEmpty() || a.best.length == 0 || Double.isNaN(a.best[0])) continue;
+            if (a.kind.isEmpty() || !hasBest(a.best)) continue;
             StringBuilder b = a.kind.equals("run") ? run : a.kind.equals("walk") ? walk : ride;
             // [date, garmin id, name, sport, start, km, seconds, [best seconds per distance], [km where it starts]]
             b.append(b.isEmpty() ? "\n" : ",\n").append('[').append(jsStr(a.date)).append(',').append(jsStr(a.id)).append(',')
@@ -507,7 +511,15 @@ public final class BestEfforts {
         replace(f, js.toString());
     }
 
+    /** Whether any distance has a best (a walk with a jogged kilometre still has its 5 km). */
+    static boolean hasBest(double[] best) {
+        for (double b : best) if (!Double.isNaN(b)) return true;
+        return false;
+    }
+
     static final int[] POOL = {50, 100, 200, 400, 1000};
+    /** Open-water "swims" shorter than this are a watch started by mistake (17 m in five minutes). */
+    static final double MIN_OPEN_WATER = 100;
 
     /**
      * The swims, from the overview's summaries: pool swims with their fastest 50 m … 1000 m over consecutive lengths
@@ -523,9 +535,12 @@ public final class BestEfforts {
                 String sport = str(at(o, "sport"));
                 boolean isPool = sport.equals("lap_swimming"), isOws = sport.equals("open_water_swimming");
                 if (!isPool && !isOws) continue;
+                // As Records: no-record activities (a multisport's swim, someone else's) set no bests or longest swims.
+                if (Boolean.TRUE.equals(at(o, "norecord"))
+                        || DescribeGarminFile.Overview.notARecord(sport, e.date().toString(), str(at(o, "start")))) continue;
                 Double d = DescribeGarminFile.Overview.distanceOf(o);
                 double secs = numOr(at(o, "duration"), 0);
-                if (d == null || d <= 0 || secs <= 0) continue;
+                if (d == null || d <= 0 || secs <= 0 || isOws && d < MIN_OPEN_WATER) continue;
                 StringBuilder b = isPool ? pool : ows;
                 StringBuilder best = new StringBuilder("["), zero = new StringBuilder("[");
                 if (isPool) {
@@ -780,7 +795,7 @@ public final class BestEfforts {
             function two(n){return String(n).padStart(2,'0')}
             function fmtT(s){s=Math.round(s);var h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;return h?h+':'+two(m)+':'+two(x):m+':'+two(x)}
             // Predictions are estimates: to the minute above an hour ("1:38"), to five seconds below.
-            function fmtRough(s){if(s>=3600){var m=Math.round(s/60);return Math.floor(m/60)+' h '+two(m%60)}return fmtT(Math.round(s/5)*5)}
+            function fmtRough(s){if(s>=3600){var m=Math.round(s/60);return Math.floor(m/60)+L(' h ',' u ')+two(m%60)}return fmtT(Math.round(s/5)*5)}
             function fmtPace(secPerKm){return fmtT(secPerKm)}
             function href(a){return a.h||a.date.slice(0,4)+'/'+a.date.slice(5,7)+'/'+a.date+'-report.html#a'+a.id}
             function dec(x){return NL?String(x).replace('.',','):String(x)}
@@ -983,12 +998,13 @@ public final class BestEfforts {
 
             // ---- in the pool: the fastest 50 m … 1000 m over consecutive lengths
             var POOLS=POOL.map(function(d,k){return efforts(B.pool,k,d)});
-            if(POOLS[0].length){
+            var hasPool=POOLS.some(function(p){return p.length>0});
+            if(hasPool){
               document.getElementById('poolPart').hidden=false;
               var pc0=B.pool.length.toLocaleString('en-US').replace(/,/g,' ');
               document.getElementById('poolLede').textContent=NL
-                ?'De snelste aaneengesloten baantjes van elke afstand, uit je '+pc0+' zwembeurten in het zwembad sinds '+fmtDate(B.pool[0][0])+'. De rust aan de kant telt mee als ze tussen de baantjes valt.'
-                :'The fastest consecutive lengths for each distance, from your '+pc0+' pool swims since '+fmtDate(B.pool[0][0])+'. Rest at the wall counts when it falls between the lengths.';
+                ?'De snelste aaneengesloten baantjes van elke afstand, uit je '+pc0+' zwembeurten in het zwembad sinds '+fmtDate(B.pool[0][0])+'. Een rust aan de kant beëindigt het stuk, en een baantje dat het horloge waarschijnlijk verkeerd telde, telt niet mee.'
+                :'The fastest consecutive lengths for each distance, from your '+pc0+' pool swims since '+fmtDate(B.pool[0][0])+'. A rest at the wall ends the stretch, and a length the watch probably miscounted does not count.';
               document.getElementById('poolWatches').innerHTML=POOL.map(function(d,k){return watch(best(POOLS[k]),d,'pace',POOLS[k])}).join('');
               var ph=document.getElementById('poolCharts');
               POOL.forEach(function(d,k){chart(ph,POOLS[k],d,SWIMC,'pace')});
@@ -1019,10 +1035,11 @@ public final class BestEfforts {
 
             // ---- the sports as tabs; the choice is kept, and #fietsen, #wandelen, #zwemmen (or #cycling, #walking, #swimming) open one
             (function(){
-              var has={run:B.run.length>0,ride:RIDES[0].length>0,walk:B.walk.length>0,swim:POOLS[0].length>0||B.ows.length>0};
+              var has={run:B.run.length>0,ride:RIDES[0].length>0,walk:B.walk.length>0,swim:hasPool||B.ows.length>0};
               var HASH={run:['lopen','running','run'],ride:['fietsen','cycling','ride'],walk:['wandelen','walking','walk'],swim:['zwemmen','swimming','swim']};
               var TABS=Object.keys(has).filter(function(t){return has[t]});
-              if(TABS.length<2)return;
+              // One sport only: no tabs, just that sport's pane.
+              if(TABS.length<2){if(TABS.length)Object.keys(has).forEach(function(k){document.getElementById('pane-'+k).hidden=k!=TABS[0]});return}
               var TABKEY='garmin-best-efforts-tab',tabs=document.getElementById('tabs');tabs.hidden=false;
               tabs.querySelectorAll('button').forEach(function(b){b.hidden=!has[b.dataset.tab]});
               function showTab(t,keep){tabs.querySelectorAll('button').forEach(function(b){var on=b.dataset.tab==t;b.setAttribute('aria-selected',on);b.tabIndex=on?0:-1});

@@ -312,7 +312,7 @@ public class DescribeGarminFile {
         return dataDate(false);
     }
 
-    /** The latest (or earliest) day with an activity, else with a wellness file. */
+    /** The latest (or earliest) day with an activity or a wellness file. */
     private static Optional<LocalDate> dataDate(boolean latest) throws IOException {
         if (!Files.isDirectory(DATA_DIR)) return Optional.empty();
         LocalDate latestActivity = null, latestWellness = null;
@@ -331,7 +331,9 @@ public class DescribeGarminFile {
                 }
             }
         }
-        return Optional.ofNullable(latestActivity != null ? latestActivity : latestWellness);
+        // A rest day with only wellness data after the last activity still gets its report.
+        if (latestActivity == null || latestWellness == null) return Optional.ofNullable(latestActivity != null ? latestActivity : latestWellness);
+        return Optional.of(latest == latestWellness.isAfter(latestActivity) ? latestWellness : latestActivity);
     }
 
     record ActivityFiles(String base, long id, String name, Path fit, Path tcx, Path gpx, Path json) {}
@@ -485,6 +487,28 @@ public class DescribeGarminFile {
             return SportCorrection.EXCLUDED.equals(sport) ? garminSport : sport;
         }
 
+        /** Garmin's distance, or the swim correction's where it differs (as the overview counts it). */
+        double shownDistance() {
+            if (correction != null && correction.differs()) return correction.distance();
+            if (openWater != null && openWater.differs()) return openWater.distance();
+            return numOr(at(json, "summaryDTO", "distance"), 0);
+        }
+
+        /** The fields ElevationCorrection reads, as the overview's summary entry holds them. */
+        Map<String, Object> summaryEntry() {
+            Map<String, Object> m = new HashMap<>();
+            m.put("sport", sport);
+            m.put("name", title());
+            Object d = at(json, "summaryDTO", "distance"), up = at(json, "summaryDTO", "elevationGain"),
+                    device = at(json, "metadataDTO", "deviceMetaDataDTO", "deviceTypePk");
+            if (d != null) m.put("distance", d);
+            if (correction != null && correction.differs()) m.put("correctedDistance", correction.distance());
+            else if (openWater != null && openWater.differs()) m.put("correctedDistance", openWater.distance());
+            if (up != null) m.put("elevationGain", up);
+            if (device != null) m.put("device", device);
+            return m;
+        }
+
         String title() {
             String n = str(at(json, "activityName"));
             return n.isEmpty() ? files.name : n;
@@ -565,8 +589,8 @@ public class DescribeGarminFile {
                     .append("<title>Garmin ").append(day.date).append("</title>").append(Site.HEAD);
             if (anyMap) {
                 // Leaflet also wants the global L, which Site.HEAD uses for translations: give that back, keep Leaflet as LEAF.
-                h.append("<link rel=\"stylesheet\" href=\"https://unpkg.com/leaflet@1.9.4/dist/leaflet.css\">")
-                        .append("<script src=\"https://unpkg.com/leaflet@1.9.4/dist/leaflet.js\"></script>")
+                h.append("<link rel=\"stylesheet\" href=\"https://unpkg.com/leaflet@1.9.4/dist/leaflet.css\" integrity=\"sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=\" crossorigin=\"\">")
+                        .append("<script src=\"https://unpkg.com/leaflet@1.9.4/dist/leaflet.js\" integrity=\"sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=\" crossorigin=\"\"></script>")
                         .append("<script>window.LEAF=window.L&&window.L.map?window.L.noConflict():null;</script>");
             }
             h.append("<style>").append(CSS).append("</style>").append(SUMMARY_START).append(summaryJson())
@@ -608,16 +632,20 @@ public class DescribeGarminFile {
             // Excluded activities (sport-overrides.tsv) and accidental recordings are shown below but not counted.
             List<Activity> counted = day.activities.stream().filter(a -> !Overview.HIDDEN_SPORTS.contains(a.sport) && a.duplicateOf == null).toList();
             int notCounted = day.activities.size() - counted.size();
+            boolean anyCorrected = false;
             for (Activity a : counted) {
-                dist += numOr(at(a.json, "summaryDTO", "distance"), 0);
+                double garmin = numOr(at(a.json, "summaryDTO", "distance"), 0);
+                dist += a.shownDistance();
+                anyCorrected |= a.shownDistance() != garmin;
                 time += numOr(at(a.json, "summaryDTO", "duration"), 0);
                 cal += numOr(at(a.json, "summaryDTO", "calories"), 0);
             }
             final double dist0 = dist, time0 = time, cal0 = cal;
+            final String distField = anyCorrected ? "sum of summaryDTO.distance, swims at their corrected distance" : "sum of summaryDTO.distance";
             tiles(() -> {
                 tile(counted.size() + (notCounted > 0 ? " <small>(+" + notCounted + " " + t("not counted", "niet geteld") + ")</small>" : ""),
                         "Activities", "count of activity files for this date", null);
-                if (dist0 > 0) tile(fmtDist(dist0), "Activity distance", "sum of summaryDTO.distance", "JSON");
+                if (dist0 > 0) tile(fmtDist(dist0), "Activity distance", distField, "JSON");
                 if (time0 > 0) tile(fmtDur(time0), "Activity time", "sum of summaryDTO.duration", "JSON");
                 if (cal0 > 0) tile(fmtNum(cal0, 0) + " kcal", "Activity calories", "sum of summaryDTO.calories", "JSON");
                 Map<String, Object> ds = asMap(at(day.wellness, "dailySummary"));
@@ -809,38 +837,70 @@ public class DescribeGarminFile {
             OpenWaterCorrection.Result w = a.openWater;
             if (w != null && w.differs()) {
                 h.append("<p class=\"note\"><b>").append(t("Corrected distance:", "Gecorrigeerde afstand:")).append(" ").append(fmtDist(w.distance())).append("</b> (Garmin: ")
-                        .append(fmtDist(w.watch())).append(") · ").append(esc(w.explanation())).append("</p>");
+                        .append(fmtDist(w.watch())).append(") · ").append(t(esc(w.explanation()), esc(openWaterNl(w)))).append("</p>");
             } else if (w != null && w.edited()) {
-                h.append("<p class=\"note\">").append(esc(w.explanation())).append("</p>");
+                h.append("<p class=\"note\">").append(t(esc(w.explanation()), esc(openWaterNl(w)))).append("</p>");
             }
             SwimCorrection.Result c = a.correction;
             if (c == null) return;
             long recounted = c.laps().stream().filter(SwimCorrection.Lap::recounted).count();
             h.append("<p class=\"note\"><b>").append(t("Corrected distance:", "Gecorrigeerde afstand:")).append(" ").append(fmtDist(c.distance())).append("</b> (Garmin: ")
                     .append(fmtDist(c.garminDistance())).append(") · ");
-            if (c.manualDistance() != null) h.append("set by hand in <code>overrides.distance</code>");
-            else if (c.referenceSource().startsWith("none"))
-                h.append("the length times are too irregular, and too few look like real lengths, to correct reliably, so Garmin's count is kept")
+            // The same explanation in English and in Dutch (HTML: the file names are <code>).
+            StringBuilder en = new StringBuilder(), nl = new StringBuilder();
+            String refs = String.join(", ", c.referenceSwims().stream().map(LocalDate::toString).toList());
+            if (c.manualDistance() != null) {
+                en.append("set by hand in <code>overrides.distance</code>");
+                nl.append("met de hand ingesteld in <code>overrides.distance</code>");
+            } else if (c.referenceSource().startsWith("none")) {
+                en.append("the length times are too irregular, and too few look like real lengths, to correct reliably, so Garmin's count is kept")
                         .append(" — set <code>overrides.distance</code> if you know the real distance");
-            else if (recounted == 0) h.append("every lap's strokes per length look normal, so the watch's length count stands");
-            else h.append(recounted).append(" of ").append(c.laps().size()).append(" laps recounted at ")
-                    .append(fmtNum(c.strokesPerLength(), 1)).append(" strokes per length")
-                    .append(c.customReference() ? " (from <code>overrides.strokesPerLength</code>)" : "")
-                    .append(c.customReference() ? ""
-                            : c.referenceSwims().isEmpty() ? " (this swim's normal lengths)"
-                            : c.referenceSource().startsWith("this swim")
-                            ? " (this swim's length times vary too much to be its own reference; its lengths taking about as long as in the consistent swims of "
-                              + String.join(", ", c.referenceSwims().stream().map(LocalDate::toString).toList()) + " give the strokes per length)"
-                            : " (this swim's length times vary too much to be its own reference, so taken from the consistent swims of "
-                              + String.join(", ", c.referenceSwims().stream().map(LocalDate::toString).toList()) + ")")
-                    .append(", because their strokes per length were more than ").append(fmtNum(SwimCorrection.TOLERANCE * 100, 0))
-                    .append("% off and their length times show missed or phantom turns");
-            h.append(". From <code>").append(esc(DATA_DIR.relativize(c.file()).toString())).append("</code>; the Garmin files are unchanged.</p>");
+                nl.append("de baantijden zijn te onregelmatig, en te weinig lijken op echte banen, om betrouwbaar te corrigeren, dus Garmins telling blijft staan")
+                        .append(" — zet <code>overrides.distance</code> als je de echte afstand kent");
+            } else if (recounted == 0) {
+                en.append("every lap's strokes per length look normal, so the watch's length count stands");
+                nl.append("de slagen per baan zien er in elke ronde normaal uit, dus de baantelling van het horloge blijft staan");
+            } else {
+                String spl = fmtNum(c.strokesPerLength(), 1), tol = fmtNum(SwimCorrection.TOLERANCE * 100, 0);
+                en.append(recounted).append(" of ").append(c.laps().size()).append(" laps recounted at ").append(spl).append(" strokes per length")
+                        .append(c.customReference() ? " (from <code>overrides.strokesPerLength</code>)"
+                                : c.referenceSwims().isEmpty() ? " (this swim's normal lengths)"
+                                : c.referenceSource().startsWith("this swim")
+                                ? " (this swim's length times vary too much to be its own reference; its lengths taking about as long as in the consistent swims of "
+                                  + refs + " give the strokes per length)"
+                                : " (this swim's length times vary too much to be its own reference, so taken from the consistent swims of " + refs + ")")
+                        .append(", because their strokes per length were more than ").append(tol)
+                        .append("% off and their length times show missed or phantom turns");
+                nl.append(recounted).append(" van ").append(c.laps().size()).append(" rondes herteld met ").append(spl).append(" slagen per baan")
+                        .append(c.customReference() ? " (uit <code>overrides.strokesPerLength</code>)"
+                                : c.referenceSwims().isEmpty() ? " (de normale banen van deze zwembeurt)"
+                                : c.referenceSource().startsWith("this swim")
+                                ? " (de baantijden van deze zwembeurt verschillen te veel om zelf de maat te zijn; de banen die ongeveer even lang duren als in de regelmatige zwembeurten van "
+                                  + refs + " geven de slagen per baan)"
+                                : " (de baantijden van deze zwembeurt verschillen te veel om zelf de maat te zijn, dus overgenomen van de regelmatige zwembeurten van " + refs + ")")
+                        .append(", omdat hun slagen per baan meer dan ").append(tol)
+                        .append("% afweken en hun baantijden gemiste of spookkeerpunten tonen");
+            }
+            String file = esc(DATA_DIR.relativize(c.file()).toString());
+            en.append(". From <code>").append(file).append("</code>; the Garmin files are unchanged.");
+            nl.append(". Uit <code>").append(file).append("</code>; de Garmin-bestanden blijven ongewijzigd.");
+            h.append(t(en.toString(), nl.toString())).append("</p>");
+        }
+
+        /** OpenWaterCorrection's explanation in Dutch. */
+        static String openWaterNl(OpenWaterCorrection.Result w) {
+            if (w.edited()) return "Afstand met de hand ingesteld in Garmin Connect; de gps van het horloge mat " + fmtDist(w.watch()) + ".";
+            List<LocalDate> d = w.references();
+            return "Geschat uit " + fmtDur(w.seconds()) + " zwemmen aan " + fmtDur(w.secondsPer100())
+                    + " per 100 m, het mediaantempo van je " + d.size() + " dichtstbijzijnde regelmatige zwembadbeurten ("
+                    + (d.isEmpty() ? "" : d.size() == 1 ? d.getFirst() : d.getFirst() + " tot " + d.getLast())
+                    + "); de gps van het horloge, die onder water zijn signaal verliest, mat " + fmtDist(w.watch()) + ".";
         }
 
         void activityTiles(Activity a, Map<String, Object> s, String file) {
-            boolean swim = a.sport.contains("swim");
-            boolean pace = swim || a.sport.contains("run") || a.sport.contains("walk") || a.sport.contains("hik");
+            String sport = a.shownSport();
+            boolean swim = sport.contains("swim");
+            boolean pace = swim || sport.contains("run") || sport.contains("walk") || sport.contains("hik");
             h.append(srcLine("JSON", file, "summaryDTO"));
             tiles(() -> {
                 jt(s, "distance", "Distance", v -> fmtDist(v));
@@ -855,7 +915,13 @@ public class DescribeGarminFile {
                 jt(s, "maxHR", "Max heart rate", v -> fmtNum(v, 0) + " bpm");
                 jt(s, "minHR", "Min heart rate", v -> fmtNum(v, 0) + " bpm");
                 jt(s, "calories", "Calories", v -> fmtNum(v, 0) + " kcal");
-                jt(s, "elevationGain", "Elevation gain", v -> fmtNum(v, 0) + " m");
+                Double gain = num(s.get("elevationGain"));
+                Map<String, Object> entry = a.summaryEntry();
+                if (gain != null && ElevationCorrection.corrected(entry)) {
+                    // The same estimate the overview, Records and Year in review show.
+                    tile("≈ " + fmtNum(ElevationCorrection.gainOf(entry), 0) + " m <small>(Garmin: " + fmtNum(gain, 0) + " m)</small>", "Elevation gain",
+                            "Estimated: the altimeter went wrong; summaryDTO.elevationGain = " + s.get("elevationGain"), "JSON");
+                } else jt(s, "elevationGain", "Elevation gain", v -> fmtNum(v, 0) + " m");
                 jt(s, "elevationLoss", "Elevation loss", v -> fmtNum(v, 0) + " m");
                 jt(s, "maxElevation", "Max elevation", v -> fmtNum(v, 0) + " m");
                 jt(s, "minElevation", "Min elevation", v -> fmtNum(v, 0) + " m");
@@ -930,8 +996,9 @@ public class DescribeGarminFile {
                     temp = new Series(), resp = new Series();
             String src;
             String file;
-            boolean swim = a.sport.contains("swim");
-            boolean run = a.sport.contains("run") || a.sport.contains("walk") || a.sport.contains("hik");
+            String sport = a.shownSport();
+            boolean swim = sport.contains("swim");
+            boolean run = sport.contains("run") || sport.contains("walk") || sport.contains("hik");
             if (a.fit != null && a.fit.count(20) > 0) {
                 src = "FIT";
                 file = a.files.fit.getFileName().toString();
@@ -1024,8 +1091,9 @@ public class DescribeGarminFile {
 
         void laps(Activity a) {
             if (a.fit == null || a.fit.count(19) == 0) return;
-            boolean swim = a.sport.contains("swim");
-            boolean run = a.sport.contains("run") || a.sport.contains("walk") || a.sport.contains("hik");
+            String sport = a.shownSport();
+            boolean swim = sport.contains("swim");
+            boolean run = sport.contains("run") || sport.contains("walk") || sport.contains("hik");
             List<FitMessage> laps = a.fit.messages(19);
             h.append("<h3>Laps (").append(laps.size()).append(")</h3>")
                     .append(srcLine("FIT", a.files.fit.getFileName().toString(), "lap messages"));
@@ -1033,7 +1101,7 @@ public class DescribeGarminFile {
             if (swim && a.correction != null) a.correction.laps().forEach(cl -> fixed.put(cl.lap(), cl));
             boolean corr = !fixed.isEmpty();
             h.append("<div class=\"scroll\"><table><thead><tr><th>#</th><th>Start</th><th>Distance</th>")
-                    .append(corr ? "<th title=\"Recounted from strokes per length where the watch's turn detection looks off\">Corrected</th>" : "")
+                    .append(corr ? "<th title=\"Recounted from strokes per length where the watch's turn detection looks off\" data-nl-title=\"Herteld uit de slagen per baan waar de keerpuntdetectie van het horloge niet klopt\">Corrected</th>" : "")
                     .append("<th>Time</th><th>")
                     .append(run || swim ? "Pace" : "Speed").append("</th><th>Avg HR</th><th>Max HR</th><th>Cadence</th><th>Ascent</th><th>Calories</th>")
                     .append(swim ? "<th>Lengths</th><th>Stroke</th>" : "").append("<th>Intensity</th><th>Trigger</th></tr></thead><tbody>");
@@ -1055,7 +1123,7 @@ public class DescribeGarminFile {
                         : l.has(110) ? l.scaled(110) : l.scaled(13);
                 Double start = l.num(2);
                 int lapNo = n++;
-                h.append(own.isEmpty() ? "<tr><td>" : "<tr class=\"has-sub\" onclick=\"toggleSub(this)\" title=\"Show this lap's lengths\"><td>")
+                h.append(own.isEmpty() ? "<tr><td>" : "<tr class=\"has-sub\" onclick=\"toggleSub(this)\" title=\"Show this lap's lengths\" data-nl-title=\"Toon de banen van deze ronde\"><td>")
                         .append(lapNo).append("</td><td>")
                         .append(start == null ? "" : HMS.format(fitInstant(start).atZone(a.zone)))
                         .append(dist == null ? "</td><td class=\"num\">" : "</td><td class=\"num\" data-value=\"" + dist + "\">" + fmtDist(dist)).append("</td>");
@@ -1070,6 +1138,12 @@ public class DescribeGarminFile {
                                           + cl.lengths() + " lengths (watch: " + cl.garminLengths() + ")"
                                         : fmtNum(cl.strokes() / cl.garminLengths(), 1) + " strokes per length: within "
                                           + fmtNum(SwimCorrection.TOLERANCE * 100, 0) + "%, kept as recorded")
+                                .append("\" data-nl-title=\"")
+                                .append(cl.recounted()
+                                        ? fmtNum(cl.strokes(), 0) + " slagen ÷ " + fmtNum(a.correction.strokesPerLength(), 1) + " per baan = "
+                                          + cl.lengths() + " banen (horloge: " + cl.garminLengths() + ")"
+                                        : fmtNum(cl.strokes() / cl.garminLengths(), 1) + " slagen per baan: binnen "
+                                          + fmtNum(SwimCorrection.TOLERANCE * 100, 0) + "%, behouden zoals opgenomen")
                                 .append("\">").append(fmtDist(cd)).append("</td>");
                     }
                 }
@@ -1131,9 +1205,9 @@ public class DescribeGarminFile {
             double[] corrCum = a.correction != null && a.correction.laps().stream().anyMatch(SwimCorrection.Lap::recounted)
                     && a.correction.cumulative().length == all.size() ? a.correction.cumulative() : null;
             h.append("<div class=\"scroll\"><table><thead><tr><th>#</th><th>Start</th>")
-                    .append("<th title=\"Time since the start of the swim, at the end of this length\">Timer</th>")
-                    .append("<th title=\"Distance after this length, as counted by the watch\">Distance</th>")
-                    .append(corrCum != null ? "<th title=\"Distance after this length, recounted from the strokes\">Corrected</th>" : "")
+                    .append("<th title=\"Time since the start of the swim, at the end of this length\" data-nl-title=\"Tijd sinds de start van de zwembeurt, aan het einde van deze baan\">Timer</th>")
+                    .append("<th title=\"Distance after this length, as counted by the watch\" data-nl-title=\"Afstand na deze baan, zoals het horloge telde\">Distance</th>")
+                    .append(corrCum != null ? "<th title=\"Distance after this length, recounted from the strokes\" data-nl-title=\"Afstand na deze baan, herteld uit de slagen\">Corrected</th>" : "")
                     .append("<th>Type</th><th>Stroke</th><th>Time</th><th>Strokes</th><th>SWOLF</th><th>Pace /100m</th><th>Stroke rate</th></tr></thead><tbody>");
             for (FitMessage l : lens) {
                 int idx = n - 1;
@@ -2165,7 +2239,7 @@ public class DescribeGarminFile {
             StringBuilder elevs = new StringBuilder("<div class=\"stack elevs\">");
             StringBuilder starts = new StringBuilder("<div class=\"stack starts\">");
             StringBuilder durs = new StringBuilder("<div class=\"stack durs\">");
-            double elev = 0;
+            double elev = 0, firstKmh = 0;
             String firstStart = null;
             for (int ai = 0; ai < acts.size(); ai++) {
                 Object o = acts.get(ai);
@@ -2176,6 +2250,7 @@ public class DescribeGarminFile {
                 boolean corrected = num(at(o, "correctedDistance")) != null;
                 // Garmin's averageSpeed is exactly distance / (timer) duration, so it can be derived here.
                 double kmh = d != null && dur != null && d > 0 && dur > 0 ? d / dur * 3.6 : 0;
+                if (firstKmh == 0) firstKmh = kmh;
                 // Links to the activity's section in the day report (sections are #act0, #act1, … in the same order).
                 names.append("<a class=\"act\" href=\"").append(esc(e.href)).append("#act").append(sectionOf(s, o))
                         .append("\" data-sport=\"").append(esc(str(at(o, "sport")))).append("\" data-group=\"")
@@ -2212,11 +2287,13 @@ public class DescribeGarminFile {
             elevs.append("</div>");
             Double steps = num(s.get("steps"));
             h.append("<tr data-date=\"").append(e.date).append("\" data-steps=\"").append(steps == null ? 0 : Math.round(steps))
-                    .append("\"><td><a href=\"").append(esc(e.href)).append("\">").append(e.date).append("</a></td><td>")
+                    .append("\"><td data-value=\"").append(e.date.toString().replace("-", "")).append("\"><a href=\"").append(esc(e.href)).append("\">").append(e.date).append("</a></td><td>")
                     .append(e.date.getDayOfWeek().getDisplayName(TextStyle.SHORT, Locale.ENGLISH)).append("</td><td>")
                     .append(acts.isEmpty() ? "<span class=\"muted\">rest day</span>" : names).append("</td><td class=\"num\"")
                     .append(firstStart != null ? " data-value=\"" + minutesOf(firstStart) + "\">" + starts : ">").append("</td><td class=\"num\"")
-                    .append(dist > 0 ? " data-value=\"" + Math.round(dist) + "\">" + dists : ">").append("</td><td class=\"num\">")
+                    .append(dist > 0 ? " data-value=\"" + Math.round(dist) + "\">" + dists : ">").append("</td><td class=\"num\"")
+                    // One unit for every sport (pace and km/h alike): the first activity's speed.
+                    .append(dist > 0 && firstKmh > 0 ? " data-value=\"" + Math.round(firstKmh * 100) / 100.0 + "\">" : ">")
                     .append(dist > 0 ? paces : "").append("</td><td class=\"num\"")
                     .append(elev >= 1 ? " data-value=\"" + Math.round(elev) + "\">" + elevs : ">").append("</td><td class=\"num\"").append(time > 0 ? " data-value=\"" + Math.round(time) + "\">" + durs : ">")
                     .append("</td><td class=\"num\">").append(kcal > 0 ? fmtNum(kcal, 0) : "").append("</td><td class=\"num\">")
@@ -3684,18 +3761,19 @@ public class DescribeGarminFile {
     }
 
     /** Headings and table headers made of a known text get their Dutch version (one pass over the finished page). */
-    private static final Pattern PLAIN_TAG = Pattern.compile("<(th|h2|h3|summary|figcaption|span class=\"zl\")>([^<]+)(</|<)");
+    private static final Pattern PLAIN_TAG = Pattern.compile("<(th|h2|h3|summary|figcaption|span class=\"zl\")( title=\"[^\"<]*\"(?: data-nl-title=\"[^\"<]*\")?)?>([^<]+)(</|<)");
 
     static String localize(String html) {
         java.util.regex.Matcher m = PLAIN_TAG.matcher(html);
         StringBuilder out = new StringBuilder(html.length() + 4096);
         while (m.find()) {
-            String text = m.group(2).trim(), n = nl(text);
+            // A title (an explanation on hover) stays as it is; the text itself gets its Dutch version.
+            String attr = m.group(2) == null ? "" : m.group(2), text = m.group(3).trim(), n = nl(text);
             String rep;
             if (n == null) rep = m.group(0);
-            else if (m.group(3).equals("</")) rep = "<" + m.group(1) + " data-nl=\"" + esc(n) + "\">" + m.group(2) + "</";
+            else if (m.group(4).equals("</")) rep = "<" + m.group(1) + attr + " data-nl=\"" + esc(n) + "\">" + m.group(3) + "</";
             // Text followed by more markup (a chip, a count): only the text itself is swapped.
-            else rep = "<" + m.group(1) + "><span data-nl=\"" + esc(n) + "\">" + m.group(2) + "</span><";
+            else rep = "<" + m.group(1) + attr + "><span data-nl=\"" + esc(n) + "\">" + m.group(3) + "</span><";
             m.appendReplacement(out, java.util.regex.Matcher.quoteReplacement(rep));
         }
         m.appendTail(out);
@@ -3788,7 +3866,8 @@ public class DescribeGarminFile {
     }
 
     static String jsStr(String v) {
-        return "\"" + v.replace("\\", "\\\\").replace("\"", "\\\"").replace("<", "\\u003c") + "\"";
+        return "\"" + v.replace("\\", "\\\\").replace("\"", "\\\"").replace("<", "\\u003c")
+                .replace("\n", "\\n").replace("\r", "\\r").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029") + "\"";
     }
 
     static String fmtNum(double v, int decimals) {
@@ -4143,7 +4222,9 @@ public class DescribeGarminFile {
             function seriesOf(g){for(var i=0;i<5;i++)if(SERIES[i][0]===g)return i;return 5;}
             function utc(s){return new Date(Date.UTC(+s.slice(0,4),+s.slice(5,7)-1,+s.slice(8,10)));}
             function iso(d){return d.toISOString().slice(0,10);}
-            function metricStr(v){return METRIC==='dist'?(v>=100?fmtInt(v):v.toFixed(1))+' km':METRIC==='dur'?(v>=10?fmtInt(v):Math.floor(v)+':'+String(Math.round(v%1*60)).padStart(2,'0'))+' h':fmtInt(v);}
+            // Hours as h:mm, rounded to the minute first so 1.995 h is 2:00 and never 1:60.
+            function hm(v){var m=Math.round(v*60);return Math.floor(m/60)+':'+String(m%60).padStart(2,'0');}
+            function metricStr(v){return METRIC==='dist'?(v>=100?fmtInt(v):v.toFixed(1))+' km':METRIC==='dur'?(v>=10?fmtInt(v):hm(v))+' h':fmtInt(v);}
             function renderTrend(recs,from,to){LAST={recs:recs,from:from,to:to};
               var box=document.getElementById('trend');if(!recs.length){box.hidden=true;return;}box.hidden=false;
               var lo=from,hi=to;recs.forEach(function(r){if(!from&&(!lo||r.date<lo))lo=r.date;if(!to&&(!hi||r.date>hi))hi=r.date;});
@@ -4190,7 +4271,9 @@ public class DescribeGarminFile {
               var step=1;if(max>0){var raw=max/4,p=Math.pow(10,Math.floor(Math.log10(raw)));step=[1,2,2.5,5,10].map(function(f){return f*p;}).find(function(x){return x>=raw;});}
               var top=max>0?Math.ceil(max/step)*step:1,W=1000,H=240,PL=56,R=8,T=10,B=26,pw=W-PL-R,ph=H-T-B,bw=pw/keys.length,w=Math.max(1,Math.min(bw*0.72,48));
               var o=['<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+what+' per '+unitN+'">'];
-              for(var g=0;g<=top+1e-9;g+=step){var gy=T+ph-g/top*ph;o.push('<line class="grid" x1="'+PL+'" x2="'+(W-R)+'" y1="'+gy+'" y2="'+gy+'"/><text class="ax" x="'+(PL-6)+'" y="'+(gy+4)+'" text-anchor="end">'+(g%1?g.toFixed(1):fmtInt(g))+'</text>');}
+              // As many decimals as the step has (0.25 → 2), counting in whole steps so no rounding error adds up.
+              var dec=0;while(dec<4&&Math.abs(step*Math.pow(10,dec)-Math.round(step*Math.pow(10,dec)))>1e-9)dec++;
+              for(var gi=0;gi*step<=top+1e-9;gi++){var g=gi*step,gy=T+ph-g/top*ph;o.push('<line class="grid" x1="'+PL+'" x2="'+(W-R)+'" y1="'+gy+'" y2="'+gy+'"/><text class="ax" x="'+(PL-6)+'" y="'+(gy+4)+'" text-anchor="end">'+(dec?String(parseFloat(g.toFixed(dec))):fmtInt(g))+'</text>');}
               var every=Math.ceil(keys.length/(unit==='year'?20:12));
               keys.forEach(function(k,i){var x=PL+i*bw+(bw-w)/2,y=T+ph,segs=[];
                 for(var s=0;s<6;s++){var v=vals[i][s];if(!v)continue;var hgt=v/top*ph;segs.push([s,y-hgt,hgt]);y-=hgt;}

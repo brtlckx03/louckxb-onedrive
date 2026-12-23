@@ -106,7 +106,8 @@ public final class StravaImport {
             Path month = dir.resolve(FOLDER).resolve(date.substring(0, 4)).resolve(date.substring(5, 7));
             String base = date + "_" + r.id + "_" + slug(r.name);
             Path json = month.resolve(base + ".json");
-            if (Files.exists(json)) {
+            // Renamed on Strava since the last import: the same id under another name is the same activity.
+            if (Files.exists(json) || imported(month, date + "_" + r.id + "_")) {
                 known++;
                 continue;
             }
@@ -351,5 +352,13 @@ public final class StravaImport {
             }
         }
         return b.append('"').toString();
+    }
+
+    /** Whether a JSON file of this date and id (whatever its name) is already in the month folder. */
+    private static boolean imported(Path month, String prefix) throws java.io.IOException {
+        if (!Files.isDirectory(month)) return false;
+        try (var s = Files.list(month)) {
+            return s.anyMatch(p -> { String n = p.getFileName().toString(); return n.startsWith(prefix) && n.endsWith(".json"); });
+        }
     }
 }

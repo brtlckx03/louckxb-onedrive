@@ -26,7 +26,7 @@ final class Records {
         for (var e : DescribeGarminFile.Overview.entries()) {
             for (Object o : DescribeGarminFile.Overview.shown(e.summary())) {
                 String sport = str(at(o, "sport"));
-                Double d = DescribeGarminFile.Overview.distanceOf(o), dur = num(at(o, "duration")), up = ElevationCorrection.gainOf(o);
+                Double d = DescribeGarminFile.Overview.distanceOf(o), dur = num(at(o, "duration")), up = ElevationCorrection.climbed(o);
                 boolean norec = DescribeGarminFile.Overview.notARecord(sport, e.date().toString(), str(at(o, "start")))
                         || Boolean.TRUE.equals(at(o, "norecord"));
                 if (n++ > 0) data.append(',');

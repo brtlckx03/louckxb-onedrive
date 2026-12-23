@@ -73,7 +73,7 @@ public final class YearsInMotion {
                             .append(jsStr(DescribeGarminFile.Overview.sportGroup(sport))).append(',')
                             .append(jsStr(str(a.get("start")))).append(',').append(n(dist)).append(',')
                             .append(n(a.get("duration"))).append(',').append(jsStr(str(a.get("name")))).append(',')
-                            .append(n(ElevationCorrection.gainOf(a))).append(']');
+                            .append(n(ElevationCorrection.climbed(a))).append(']');
                     firstAct = false;
                     icons.put(sport, DescribeGarminFile.sportIcon(sport));
                     activities++;
@@ -109,8 +109,8 @@ public final class YearsInMotion {
                 + "<link rel=\"preconnect\" href=\"https://fonts.googleapis.com\"><link rel=\"preconnect\" href=\"https://fonts.gstatic.com\" crossorigin>"
                 + "<link rel=\"stylesheet\" href=\"https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700"
                 + "&family=Big+Shoulders+Display:wght@500;700;800&display=swap\">"
-                + "<link rel=\"stylesheet\" href=\"https://unpkg.com/leaflet@1.9.4/dist/leaflet.css\">"
-                + "<script src=\"https://unpkg.com/leaflet@1.9.4/dist/leaflet.js\"></script>"
+                + "<link rel=\"stylesheet\" href=\"https://unpkg.com/leaflet@1.9.4/dist/leaflet.css\" integrity=\"sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=\" crossorigin=\"\">"
+                + "<script src=\"https://unpkg.com/leaflet@1.9.4/dist/leaflet.js\" integrity=\"sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=\" crossorigin=\"\"></script>"
                 + "<style>" + CSS + "</style></head><body>"
                 + BODY.replace("{{NAV}}", Site.nav(PAGE_FILE, 0)).replace("{{LABEL}}", esc(label))
                 .replace("{{UPDATED}}", DateTimeFormatter.ofPattern("d MMMM yyyy, HH:mm", Locale.ENGLISH).format(LocalDateTime.now()))

@@ -96,7 +96,10 @@ final class StillTail {
         }
         Path dir = accountDir(json);
         Map<String, String> cache = cache(dir);
-        String hit = cache.get(key + "\t" + mtime);
+        String hit;
+        synchronized (CACHES) {
+            hit = cache.get(key + "\t" + mtime);
+        }
         if (hit != null) return decode(hit);
         Cut c = null;
         try {
@@ -183,7 +186,8 @@ final class StillTail {
         // Without a distance there is no telling lying still from moving.
         if (c[n - 1] < MIN_TRACK_METRES) return null;
         int first = tr.gps ? stillSinceGps(tr) : stillSinceDistance(tr);
-        if (first < 0 || end - t[first] < MIN_TAIL_MIN * 60) return null;
+        // A track that is still from its very first point (a day in one spot) has nothing to keep: leave it whole.
+        if (first <= 0 || end - t[first] < MIN_TAIL_MIN * 60) return null;
         // Drift adds up to about 1.3 km/h; slow walking about in a small area (a park, a museum) goes faster.
         if ((c[n - 1] - c[first]) / (end - t[first]) * 3.6 > MAX_TAIL_KMH) return null;
         double cutT = t[first], total = c[n - 1], kept = c[first];

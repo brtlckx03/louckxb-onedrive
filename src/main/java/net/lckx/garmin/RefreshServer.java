@@ -38,8 +38,11 @@ import java.util.regex.Pattern;
 final class RefreshServer {
     static final int PORT = 8765;
     private static final Pattern SITE = Pattern.compile("https://([a-z0-9-]+\\.)?" + Pattern.quote(PublishSite.DEFAULT_PROJECT) + "\\.pages\\.dev");
-    private static final Pattern LOCAL = Pattern.compile("http://(localhost|127\\.0\\.0\\.1)(:\\d+)?|null");
+    private static final Pattern LOCAL = Pattern.compile("http://(localhost|127\\.0\\.0\\.1)(:\\d+)?");
+    private static final Pattern HOST = Pattern.compile("(localhost|127\\.0\\.0\\.1)(:" + PORT + ")?");
     private static final int LOG_LINES = 12;
+    /** A step that has not finished by then hangs (Garmin not answering) and is stopped, so the button works again. */
+    private static final long STEP_MINUTES = 60;
 
     private RefreshServer() {}
 
@@ -70,6 +73,12 @@ final class RefreshServer {
 
     private static void handle(HttpExchange ex) throws IOException {
         try (ex) {
+            // Only this computer by name: a web site whose name was made to point here (DNS rebinding) is refused.
+            String host = ex.getRequestHeaders().getFirst("Host");
+            if (host == null || !HOST.matcher(host).matches()) {
+                reply(ex, 403, "{\"error\":\"unknown host\"}");
+                return;
+            }
             String origin = ex.getRequestHeaders().getFirst("Origin");
             // Browsers always send Origin on these requests; other web sites may not use the helper.
             if (origin != null && !SITE.matcher(origin).matches() && !LOCAL.matcher(origin).matches()) {
@@ -162,10 +171,22 @@ final class RefreshServer {
         }
         // No input: a login that needs a password stops with a message instead of waiting for one.
         Process p = new ProcessBuilder(cmd).redirectErrorStream(true).redirectInput(ProcessBuilder.Redirect.from(Path.of("/dev/null").toFile())).start();
+        Thread watchdog = Thread.ofVirtual().start(() -> {
+            try {
+                if (!p.waitFor(STEP_MINUTES, java.util.concurrent.TimeUnit.MINUTES)) {
+                    line(name + " took over " + STEP_MINUTES + " minutes; stopped");
+                    p.descendants().forEach(ProcessHandle::destroy);
+                    p.destroy();
+                }
+            } catch (InterruptedException ignored) {
+                // The step ended.
+            }
+        });
         try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
             for (String l; (l = r.readLine()) != null; ) line(l);
         }
         int code = p.waitFor();
+        watchdog.interrupt();
         if (code == 0) return true;
         line(name + " stopped with exit code " + code);
         finish("failed");

@@ -819,13 +819,17 @@ public class DownloadGarminFiles {
                 + "\"refresh_token\":\"" + t.refreshToken + "\","
                 + "\"expires_at\":" + t.expiresAt
                 + "}";
-        Files.writeString(TOKEN_FILE, json);
+        // Readable by the owner only from the first byte, and never half-written.
+        Path tmp = TOKEN_FILE.resolveSibling(TOKEN_FILE.getFileName() + ".tmp");
+        Files.deleteIfExists(tmp);
         try {
-            Files.setPosixFilePermissions(TOKEN_FILE,
-                    java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
+            Files.createFile(tmp, java.nio.file.attribute.PosixFilePermissions.asFileAttribute(
+                    java.nio.file.attribute.PosixFilePermissions.fromString("rw-------")));
         } catch (UnsupportedOperationException ignored) {
-            // Not POSIX (Windows) — skip
+            // Not POSIX (Windows): the user's home folder protects it.
         }
+        Files.writeString(tmp, json);
+        Files.move(tmp, TOKEN_FILE, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
     }
 
     private static Token refreshToken(String refreshToken) throws Exception {
@@ -836,7 +840,7 @@ public class DownloadGarminFiles {
         oauthParams.put("oauth_signature", signature);
         String authHeader = buildOauthHeader(oauthParams);
 
-        HttpRequest req = HttpRequest.newBuilder(URI.create(url))
+        HttpRequest req = HttpRequest.newBuilder(URI.create(url)).timeout(REQUEST_TIMEOUT)
                 .header("Authorization", authHeader)
                 .header("User-Agent", APP_UA)
                 .header("Content-Type", "application/x-www-form-urlencoded")
@@ -866,12 +870,12 @@ public class DownloadGarminFiles {
         String embedWithParams = EMBED_URL + "?" + encodeQuery(ssoParams);
 
         // Warm up cookies via the embed page.
-        HTTP.send(HttpRequest.newBuilder(URI.create(embedWithParams))
+        HTTP.send(HttpRequest.newBuilder(URI.create(embedWithParams)).timeout(REQUEST_TIMEOUT)
                 .headers(browserHeaders(null))
                 .GET().build(), HttpResponse.BodyHandlers.discarding());
 
         HttpResponse<String> formResp = HTTP.send(
-                HttpRequest.newBuilder(URI.create(signinWithParams))
+                HttpRequest.newBuilder(URI.create(signinWithParams)).timeout(REQUEST_TIMEOUT)
                         .headers(browserHeaders(embedWithParams))
                         .GET().build(),
                 HttpResponse.BodyHandlers.ofString());
@@ -893,7 +897,7 @@ public class DownloadGarminFiles {
         });
 
         HttpResponse<String> loginResp = HTTP.send(
-                HttpRequest.newBuilder(URI.create(signinWithParams))
+                HttpRequest.newBuilder(URI.create(signinWithParams)).timeout(REQUEST_TIMEOUT)
                         .headers(postHeaders)
                         .POST(HttpRequest.BodyPublishers.ofString(postBody))
                         .build(),
@@ -957,7 +961,7 @@ public class DownloadGarminFiles {
                 + "&_csrf=" + urlEncode(csrf)
                 + "&fromPage=setupEnterMfaCode";
         HttpResponse<String> resp = HTTP.send(
-                HttpRequest.newBuilder(URI.create(mfaUrl))
+                HttpRequest.newBuilder(URI.create(mfaUrl)).timeout(REQUEST_TIMEOUT)
                         .header("User-Agent", BROWSER_UA)
                         .header("Content-Type", "application/x-www-form-urlencoded")
                         .POST(HttpRequest.BodyPublishers.ofString(mfaBody))
@@ -985,7 +989,7 @@ public class DownloadGarminFiles {
 
         String url = preauthUrl + "?" + encodeQuery(queryParams);
         HttpResponse<String> resp = HTTP.send(
-                HttpRequest.newBuilder(URI.create(url))
+                HttpRequest.newBuilder(URI.create(url)).timeout(REQUEST_TIMEOUT)
                         .header("Authorization", buildOauthHeader(oauth1))
                         .header("User-Agent", APP_UA)
                         .GET().build(),
@@ -1009,7 +1013,7 @@ public class DownloadGarminFiles {
         oauth2.put("oauth_signature", sig2);
 
         HttpResponse<String> tokenResp = HTTP.send(
-                HttpRequest.newBuilder(URI.create(exchangeUrl))
+                HttpRequest.newBuilder(URI.create(exchangeUrl)).timeout(REQUEST_TIMEOUT)
                         .header("Authorization", buildOauthHeader(oauth2))
                         .header("User-Agent", APP_UA)
                         .header("Content-Type", "application/x-www-form-urlencoded")
