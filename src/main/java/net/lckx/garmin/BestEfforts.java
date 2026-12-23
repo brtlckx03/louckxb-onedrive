@@ -47,10 +47,15 @@ public final class BestEfforts {
     static final String PAGE_FILE = "best-efforts.html";
     private static final String DATA_FILE = "best-efforts-data.js";
     private static final String CACHE_FILE = "best-efforts-cache.tsv";
-    private static final String CACHE_VERSION = "best-efforts-cache v4";
+    private static final String CACHE_VERSION = "best-efforts-cache v7";
 
     static final double[] RUN = {1000, 5000, 10000, 21097.5, 42195};
     static final double[] RIDE = {20000, 40000, 100000};
+    static final double[] WALK = {1000, 5000, 10000, 20000};
+    /** Faster than 6:00 per km (10 km/h) is jogging, not walking. */
+    private static final double WALK_FASTEST = 360;
+    /** Over {@value #SUSTAIN_SECS} seconds: 3.5 m/s (12.6 km/h) is no longer a walk, but a bus or a bike. */
+    private static final double WALK_SUSTAINED = 3.5;
     /** Faster than 2:30 per km over any distance is not a run. */
     private static final double RUN_FASTEST = 150;
     /** Faster than this average is not a ride (or not one on the flat by a human). */
@@ -150,7 +155,10 @@ public final class BestEfforts {
         String kind = SportCorrection.noRecord(SportCorrection.id(id)) ? "" : DescribeGarminFile.Overview.recordKind(sport, date, start);
         // A short "run" at over 18 km/h on average was a ride (SportCorrection only looks at 5 km and more).
         if (kind.equals("run") && secs > 0 && metres / secs * 3.6 > SHORT_RIDE_KMH) kind = "";
-        double[] dists = kind.equals("run") ? RUN : kind.equals("ride") ? RIDE : new double[0];
+        // Walks and hikes: Segments does not rank them, so they are not a recordKind of the overview.
+        if (kind.isEmpty() && !SportCorrection.noRecord(SportCorrection.id(id)) && !DescribeGarminFile.Overview.notARecord(sport, date, start)
+                && DescribeGarminFile.Overview.sportGroup(sport).equals("walking")) kind = "walk";
+        double[] dists = kind.equals("run") ? RUN : kind.equals("ride") ? RIDE : kind.equals("walk") ? WALK : new double[0];
         double[] best = new double[dists.length], at = new double[dists.length];
         Arrays.fill(best, Double.NaN);
         Arrays.fill(at, Double.NaN);
@@ -170,12 +178,13 @@ public final class BestEfforts {
                 }
             }
             if (track != null) {
-                boolean run = kind.equals("run");
+                boolean run = kind.equals("run"), walk = kind.equals("walk");
                 double[] c = cumulative(track[0], track[1], run && track.length > 2 ? track[2] : null,
-                        run ? RUN_JUMP : RIDE_JUMP, run ? RUN_SUSTAINED : RIDE_SUSTAINED);
-                double fastest = run ? RUN_FASTEST / 1000 : 3.6 / RIDE_FASTEST;  // seconds per metre
+                        run || walk ? RUN_JUMP : RIDE_JUMP, run ? RUN_SUSTAINED : walk ? WALK_SUSTAINED : RIDE_SUSTAINED);
+                double fastest = run ? RUN_FASTEST / 1000 : walk ? WALK_FASTEST / 1000 : 3.6 / RIDE_FASTEST;  // seconds per metre
                 for (int k = 0; k < dists.length; k++) {
-                    double[] w = fastestWindow(track[0], c, dists[k], fastest);
+                    // A walk with a stretch of this distance jogged is no walking effort at that distance.
+                    double[] w = fastestWindow(track[0], c, dists[k], fastest, walk);
                     if (w != null) {
                         best[k] = w[0];
                         at[k] = w[1];
@@ -195,6 +204,11 @@ public final class BestEfforts {
      * The start is interpolated between the two points around it; windows quicker than {@code fastest} s/m are skipped.
      */
     static double[] fastestWindow(double[] t, double[] c, double dist, double fastest) {
+        return fastestWindow(t, c, dist, fastest, false);
+    }
+
+    /** As above; with {@code rejectFaster} a window quicker than {@code fastest} makes it null instead of being skipped. */
+    static double[] fastestWindow(double[] t, double[] c, double dist, double fastest, boolean rejectFaster) {
         int n = c.length;
         if (n < 2 || c[n - 1] - c[0] < dist) return null;
         double bestT = Double.POSITIVE_INFINITY, bestAt = 0, min = dist * fastest;
@@ -206,6 +220,7 @@ public final class BestEfforts {
             if (c[i + 1] <= c[i]) continue;
             double ts = t[i] + (x - c[i]) / (c[i + 1] - c[i]) * (t[i + 1] - t[i]);
             double d = t[j] - ts;
+            if (d < min && rejectFaster) return null;
             if (d >= min && d < bestT) {
                 bestT = d;
                 bestAt = x;
@@ -464,11 +479,11 @@ public final class BestEfforts {
     }
 
     private static void writeData(Path f, Iterable<Act> acts) throws IOException {
-        StringBuilder run = new StringBuilder(), ride = new StringBuilder();
+        StringBuilder run = new StringBuilder(), ride = new StringBuilder(), walk = new StringBuilder();
         Map<String, String> icons = new TreeMap<>();
         for (Act a : acts) {
             if (a.kind.isEmpty() || a.best.length == 0 || Double.isNaN(a.best[0])) continue;
-            StringBuilder b = a.kind.equals("run") ? run : ride;
+            StringBuilder b = a.kind.equals("run") ? run : a.kind.equals("walk") ? walk : ride;
             // [date, garmin id, name, sport, start, km, seconds, [best seconds per distance], [km where it starts]]
             b.append(b.isEmpty() ? "\n" : ",\n").append('[').append(jsStr(a.date)).append(',').append(jsStr(a.id)).append(',')
                     .append(jsStr(a.name)).append(',').append(jsStr(a.sport)).append(',').append(jsStr(a.start)).append(',')
@@ -480,7 +495,9 @@ public final class BestEfforts {
             icons.put(a.sport, DescribeGarminFile.sportIcon(a.sport));
         }
         StringBuilder js = new StringBuilder("window.BEST={today:").append(jsStr(LocalDate.now().toString()))
-                .append(",run:[").append(run).append("\n],ride:[").append(ride).append("\n],icons:{");
+                .append(",run:[").append(run).append("\n],ride:[").append(ride).append("\n],walk:[").append(walk).append("\n],");
+        swims(js, icons);
+        js.append("icons:{");
         boolean first = true;
         for (var i : icons.entrySet()) {
             js.append(first ? "" : ",").append(jsStr(i.getKey())).append(':').append(jsStr(i.getValue()));
@@ -488,6 +505,47 @@ public final class BestEfforts {
         }
         js.append("}};\n");
         replace(f, js.toString());
+    }
+
+    static final int[] POOL = {50, 100, 200, 400, 1000};
+
+    /**
+     * The swims, from the overview's summaries: pool swims with their fastest 50 m … 1000 m over consecutive lengths
+     * ({@link SwimBests}), and every open-water swim (GPS loses its fix under water, so there is no fastest stretch,
+     * only how far and how long; the distance is {@link OpenWaterCorrection}'s estimate where it has one).
+     * Rows as the others, plus the link to the day report: [date, "", name, sport, start, km, seconds, [best seconds],
+     * [0…], href, estimated distance (1) or not (0)].
+     */
+    private static void swims(StringBuilder js, Map<String, String> icons) throws IOException {
+        StringBuilder pool = new StringBuilder(), ows = new StringBuilder();
+        for (var e : DescribeGarminFile.Overview.entries())
+            for (Object o : DescribeGarminFile.Overview.shown(e.summary())) {
+                String sport = str(at(o, "sport"));
+                boolean isPool = sport.equals("lap_swimming"), isOws = sport.equals("open_water_swimming");
+                if (!isPool && !isOws) continue;
+                Double d = DescribeGarminFile.Overview.distanceOf(o);
+                double secs = numOr(at(o, "duration"), 0);
+                if (d == null || d <= 0 || secs <= 0) continue;
+                StringBuilder b = isPool ? pool : ows;
+                StringBuilder best = new StringBuilder("["), zero = new StringBuilder("[");
+                if (isPool) {
+                    if (!(at(o, "swimBests") instanceof Map<?, ?> m) || m.isEmpty()) continue;
+                    for (int i = 0; i < POOL.length; i++) {
+                        Double t = num(m.get(String.valueOf(POOL[i])));
+                        best.append(i > 0 ? "," : "").append(t == null || t <= 0 ? "0" : fmt(t, 1));
+                        zero.append(i > 0 ? ",0" : "0");
+                    }
+                }
+                best.append(']');
+                zero.append(']');
+                b.append(b.isEmpty() ? "\n" : ",\n").append('[').append(jsStr(e.date().toString())).append(",\"\",")
+                        .append(jsStr(clean(str(at(o, "name"))))).append(',').append(jsStr(sport)).append(',').append(jsStr(str(at(o, "start"))))
+                        .append(',').append(fmt(d / 1000, 3)).append(',').append(fmt(secs, 0)).append(',').append(best).append(',').append(zero)
+                        .append(',').append(jsStr(e.href() + "#act" + DescribeGarminFile.Overview.sectionOf(e.summary(), o)))
+                        .append(',').append(num(at(o, "correctedDistance")) != null ? 1 : 0).append(']');
+                icons.put(sport, DescribeGarminFile.sportIcon(sport));
+            }
+        js.append("pool:[").append(pool).append("\n],ows:[").append(ows).append("\n],");
     }
 
     private static String fmt(double v, int decimals) {
@@ -514,7 +572,7 @@ public final class BestEfforts {
 
     private static final String CSS = """
             :root{--night:#0a1220;--deep:#0f1a2e;--rule:#1d2a44;--fog:#a9b4ca;--moon:#eef1f7;--dim:#76829b;
-              --run:#d95926;--ride:#3987e5;
+              --run:#d95926;--ride:#3987e5;--walk:#199e70;--swim:#0aa5b8;
               --display:'Big Shoulders Display',Impact,'Arial Narrow',sans-serif;--text:'Atkinson Hyperlegible',system-ui,sans-serif;color-scheme:dark}
             *{box-sizing:border-box}
             html,body{margin:0;background:var(--night);color:var(--fog);font:17px/1.55 var(--text)}
@@ -536,7 +594,10 @@ public final class BestEfforts {
             .tabs button:hover{color:var(--moon)}
             .tabs button[aria-selected=true]{background:var(--run);color:#fff}
             .tabs button[data-tab=ride][aria-selected=true]{background:var(--ride)}
-            #pane-ride section.part{padding-top:40px}
+            .tabs button[data-tab=walk][aria-selected=true]{background:var(--walk)}
+            .tabs button[data-tab=swim][aria-selected=true]{background:var(--swim)}
+            .tabs button[hidden]{display:none}
+            #pane-ride section.part,#pane-walk section.part,#pane-swim section.part:first-child{padding-top:40px}
             section.part{padding:100px 0 20px}
             /* ---- the stopwatches */
             .watches{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:30px 30px;margin:40px 0 0}
@@ -582,7 +643,9 @@ public final class BestEfforts {
             .keys{display:flex;flex-wrap:wrap;gap:6px 22px;margin:0 0 30px;padding:0;list-style:none;font-size:14px}
             .keys li{display:flex;align-items:center;gap:8px}
             .keys i{display:inline-block;border-radius:50%}
-            .ride{--c:var(--ride)}
+            .ride{--c:var(--ride)}.walk{--c:var(--walk)}.swim{--c:var(--swim)}
+            #pane-swim #owsPart{padding-top:90px}
+            table.py.ows td{font-size:15px;color:var(--fog)}table.py.ows td a{font:400 15px/1.3 var(--text);letter-spacing:0;padding:0;margin:0}table.py.ows tbody th{font-size:18px}
             /* ---- best per year */
             #perYear{margin-top:72px}
             #perYear h3{font:700 30px/1 var(--display);color:var(--moon);margin:0 0 6px;letter-spacing:.01em}
@@ -623,6 +686,8 @@ public final class BestEfforts {
               <nav class="tabs" id="tabs" role="tablist" aria-label="Sport" hidden>
                 <button type="button" role="tab" id="tab-run" aria-controls="pane-run" data-tab="run" data-nl="🏃 Lopen">🏃 Running</button>
                 <button type="button" role="tab" id="tab-ride" aria-controls="pane-ride" data-tab="ride" data-nl="🚴 Fietsen">🚴 Cycling</button>
+                <button type="button" role="tab" id="tab-walk" aria-controls="pane-walk" data-tab="walk" data-nl="🚶 Wandelen">🚶 Walking</button>
+                <button type="button" role="tab" id="tab-swim" aria-controls="pane-swim" data-tab="swim" data-nl="🏊 Zwemmen">🏊 Swimming</button>
               </nav>
               <div id="pane-run" role="tabpanel" aria-labelledby="tab-run">
               <section class="hero" aria-labelledby="heroTitle">
@@ -665,6 +730,28 @@ public final class BestEfforts {
                 <div class="charts" id="rideCharts" style="margin-top:56px"></div>
               </section>
               </div>
+              <div id="pane-walk" role="tabpanel" aria-labelledby="tab-walk" hidden>
+              <section class="part walk" id="walkPart" aria-labelledby="walkTitle">
+                <h2 id="walkTitle" data-nl="Te voet">On foot</h2>
+                <p class="lede" id="walkLede"></p>
+                <div class="watches" id="walkWatches"></div>
+                <div class="charts" id="walkCharts" style="margin-top:56px"></div>
+              </section>
+              </div>
+              <div id="pane-swim" role="tabpanel" aria-labelledby="tab-swim" hidden>
+              <section class="part swim" id="poolPart" aria-labelledby="poolTitle" hidden>
+                <h2 id="poolTitle" data-nl="In het zwembad">In the pool</h2>
+                <p class="lede" id="poolLede"></p>
+                <div class="watches" id="poolWatches"></div>
+                <div class="charts" id="poolCharts" style="margin-top:56px"></div>
+              </section>
+              <section class="part swim" id="owsPart" aria-labelledby="owsTitle" hidden>
+                <h2 id="owsTitle" data-nl="In open water">In open water</h2>
+                <p class="lede" id="owsLede"></p>
+                <div class="watches" id="owsWatches"></div>
+                <div class="scroll"><table class="py ows" id="owsTable"></table></div>
+              </section>
+              </div>
               <footer><span data-nl="Gemaakt uit je Garmin-bestanden op {{UPDATED_NL}}. De afstand is wat het horloge mat (TCX), of het GPS-spoor als het
                 horloge er geen heeft. Tijden zijn bruto: een stop binnen het stuk telt mee.">Built from your Garmin files on {{UPDATED}}. Distance is what the watch measured (TCX), or the GPS track when the
                 watch has none. Times are elapsed: a stop inside the stretch counts.</span></footer>
@@ -675,7 +762,7 @@ public final class BestEfforts {
     private static final String JS = """
             (function(){
             'use strict';
-            var B=window.BEST||{run:[],ride:[],icons:{}},ICONS=B.icons||{};
+            var B=window.BEST||{run:[],ride:[],icons:{}},ICONS=B.icons||{};B.walk=B.walk||[];B.pool=B.pool||[];B.ows=B.ows||[];
             var NL=window.LANG=='nl',L=window.L||function(e){return e};
             if(NL)document.title=document.title.replace('Best efforts','Beste prestaties');
             var MONTHS=NL?['jan','feb','mrt','apr','mei','jun','jul','aug','sep','okt','nov','dec']:['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
@@ -683,7 +770,10 @@ public final class BestEfforts {
               {m:21097.5,label:L('Half marathon','Halve marathon'),lower:L('half marathon','halve marathon'),short:L('Half','Halve')},
               {m:42195,label:L('Marathon','Marathon'),lower:L('marathon','marathon'),short:L('Marathon','Marathon')}];
             var RIDE=[{m:20000,label:'20 km'},{m:40000,label:'40 km'},{m:100000,label:'100 km'}];
-            var RUNC='#d95926',RIDEC='#3987e5';
+            var WALK=[{m:1000,label:'1 km',none:L('Not walked that far yet','Nog niet zo ver gewandeld')},{m:5000,label:'5 km',none:L('Not walked that far yet','Nog niet zo ver gewandeld')},
+              {m:10000,label:'10 km',none:L('Not walked that far yet','Nog niet zo ver gewandeld')},{m:20000,label:'20 km',none:L('Not walked that far yet','Nog niet zo ver gewandeld')}];
+            var POOL=[50,100,200,400,1000].map(function(m){return {m:m,label:m+' m',per:100,none:L('Not swum that far yet','Nog niet zo ver gezwommen')}});
+            var RUNC='#d95926',RIDEC='#3987e5',WALKC='#199e70',SWIMC='#0aa5b8';
             function dayNo(s){return Date.UTC(+s.slice(0,4),+s.slice(5,7)-1,+s.slice(8,10))/864e5}
             var TODAY=B.today||new Date().toISOString().slice(0,10),TN=dayNo(TODAY),THIS_YEAR=+TODAY.slice(0,4);
             function fmtDate(s,short){var y=s.slice(0,4);return +s.slice(8,10)+' '+MONTHS[+s.slice(5,7)-1]+(short&&+y==THIS_YEAR?'':' '+y)}
@@ -692,7 +782,7 @@ public final class BestEfforts {
             // Predictions are estimates: to the minute above an hour ("1:38"), to five seconds below.
             function fmtRough(s){if(s>=3600){var m=Math.round(s/60);return Math.floor(m/60)+' h '+two(m%60)}return fmtT(Math.round(s/5)*5)}
             function fmtPace(secPerKm){return fmtT(secPerKm)}
-            function href(a){return a.date.slice(0,4)+'/'+a.date.slice(5,7)+'/'+a.date+'-report.html#a'+a.id}
+            function href(a){return a.h||a.date.slice(0,4)+'/'+a.date.slice(5,7)+'/'+a.date+'-report.html#a'+a.id}
             function dec(x){return NL?String(x).replace('.',','):String(x)}
             function km(v){return dec((Math.round(v*10)/10).toFixed(1))}
             function kmh(e){return dec(speed(e).toFixed(1))}
@@ -705,14 +795,18 @@ public final class BestEfforts {
             // ---- every effort per distance
             function efforts(list,k,dist){
               return list.filter(function(r){return r[7][k]>0}).map(function(r){
-                return {date:r[0],id:r[1],name:r[2],sport:r[3],start:r[4],km:r[5],secs:r[6],t:r[7][k],at:r[8][k],n:dayNo(r[0]),m:dist.m,dist:dist}})}
+                return {date:r[0],id:r[1],name:r[2],sport:r[3],start:r[4],km:r[5],secs:r[6],t:r[7][k],at:r[8][k],h:r[9],n:dayNo(r[0]),m:dist.m,dist:dist}})}
             function best(list){return list.reduce(function(b,e){return !b||e.t<b.t?e:b},null)}
             var RUNS=RUN.map(function(d,k){return efforts(B.run,k,d)}),RIDES=RIDE.map(function(d,k){return efforts(B.ride,k,d)});
             function name(e){return (ICONS[e.sport]||'')+' '+esc(e.name||L('Run','Loop'))}
             function where(e){
+              if(e.dist.per==100)return L('in a swim of ','in een zwembeurt van ')+fmtM(e.km*1000);
               if(e.km-e.m/1000<.15)return L('the whole ','de hele ')+km(e.km)+' km';
               return 'km '+km(e.at)+L(' to ',' tot ')+km(e.at+e.m/1000)+L(' of ',' van ')+km(e.km)+' km'}
-            function pace(e){return e.t/(e.m/1000)}
+            // Per km, or per 100 m for swimming.
+            function pace(e){return e.t/(e.m/(e.dist.per||1000))}
+            function per(e){return e&&e.dist.per==100?' /100 m':PERKM}
+            function fmtM(m){return Math.round(m).toLocaleString('en-US').replace(/,/g,' ')+' m'}
             function speed(e){return e.m/1000/(e.t/3600)}
             function inYear(e){return +e.date.slice(0,4)==THIS_YEAR}
             function last12(e){return e.n>TN-365.25}
@@ -729,8 +823,8 @@ public final class BestEfforts {
             function watch(e,d,mode,list){
               var main=e?(mode=='speed'?kmh(e):fmtT(e.t)):'—';
               var s='<article class="watch"><h3>'+d.label+'</h3><p class="time'+(e?'':' none')+'">'+main+'</p>';
-              if(!e)return s+'<p class="src"><span>'+(mode=='speed'?L('Not ridden that far yet','Nog niet zo ver gefietst'):L('Not run that far yet','Nog niet zo ver gelopen'))+'</span></p></article>';
-              s+='<p class="pace">'+(mode=='speed'?KMH+', '+fmtT(e.t):fmtPace(pace(e))+PERKM)+'</p>'
+              if(!e)return s+'<p class="src"><span>'+(d.none?d.none:mode=='speed'?L('Not ridden that far yet','Nog niet zo ver gefietst'):L('Not run that far yet','Nog niet zo ver gelopen'))+'</span></p></article>';
+              s+='<p class="pace">'+(mode=='speed'?KMH+', '+fmtT(e.t):fmtPace(pace(e))+per(e))+'</p>'
                 +'<p class="src"><a href="'+href(e)+'">'+name(e)+'</a><br><span>'+fmtDate(e.date)+', '+where(e)+'</span></p>';
               var y=best(list.filter(inYear)),l=best(list.filter(last12));
               var v=function(x){return x?(mode=='speed'?kmh(x)+' '+KMH:fmtT(x.t)):L('none yet','nog geen')};
@@ -814,7 +908,7 @@ public final class BestEfforts {
               s+='<path d="'+path+'" fill="none" stroke="'+TC.moon+'" stroke-width="1.6" stroke-opacity=".75" stroke-linejoin="round"/>';
               var all=best(list);
               yb.forEach(function(e){var x=X(e.n+.5),y=Y(val(e)),top=e===all;
-                var label=e.date.slice(0,4)+L(' best: ',' beste: ')+fmtT(e.t)+(mode=='speed'?', '+kmh(e)+' '+KMH:', '+fmtPace(pace(e))+L(' per km',' per km'))+', '+(e.name||'')+', '+fmtDate(e.date);
+                var label=e.date.slice(0,4)+L(' best: ',' beste: ')+fmtT(e.t)+(mode=='speed'?', '+kmh(e)+' '+KMH:', '+fmtPace(pace(e))+per(e))+', '+(e.name||'')+', '+fmtDate(e.date);
                 s+='<a href="'+href(e)+'" data-i="'+list.indexOf(e)+'" aria-label="'+esc(label)+'">'
                   +(top?'<circle cx="'+x.toFixed(1)+'" cy="'+y.toFixed(1)+'" r="9" fill="none" stroke="'+color+'" stroke-width="1.5"/>':'')
                   +'<circle cx="'+x.toFixed(1)+'" cy="'+y.toFixed(1)+'" r="4.5" fill="'+color+'" stroke="'+TC.night+'" stroke-width="2"/></a>'});
@@ -823,13 +917,14 @@ public final class BestEfforts {
               var left=list.length-pts.length;
               div.innerHTML='<h3>'+d.label+'</h3><p>'+list.length+(list.length==1?L(' effort',' prestatie'):L(' efforts',' prestaties'))+'. '
                 +(mode=='speed'?L('Average speed in km/h, faster is higher.','Gemiddelde snelheid in km/u, sneller is hoger.')
+                  :d.per==100?L('Pace per 100 m, axis turned around: faster is higher.','Tempo per 100 m, as omgekeerd: sneller is hoger.')
                   :L('Pace per km, axis turned around: faster is higher.','Tempo per km, as omgekeerd: sneller is hoger.'))
                 +(left?(NL?' '+left+(left==1?' tragere staat':' tragere staan')+' onder de grafiek.':' '+left+' slower '+(left==1?'one is':'ones are')+' below the chart.'):'')+'</p>'
                 +'<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+esc(d.label+(NL?': beste '+(mode=='speed'?'snelheid':'tempo')+' per jaar':': best '+(mode=='speed'?'speed':'pace')+' per year'))+'">'+s+'</svg>';
               host.appendChild(div);
               var svg=div.querySelector('svg'),hl=svg.querySelector('.hl');
               function tipFor(e){var y=years[e.date.slice(0,4)];
-                return '<b>'+fmtT(e.t)+'</b> '+(mode=='speed'?kmh(e)+' '+KMH:fmtPace(pace(e))+PERKM)
+                return '<b>'+fmtT(e.t)+'</b> '+(mode=='speed'?kmh(e)+' '+KMH:fmtPace(pace(e))+per(e))
                   +(e===all?L(' · your best',' · je beste'):e===y?L(' · best of ',' · beste van ')+e.date.slice(0,4):'')
                   +'<br>'+name(e)+'<br><span style="color:'+TC.dim+'">'+fmtDate(e.date)+', '+where(e)+'</span>'}
               function near(ev){var r=svg.getBoundingClientRect(),sx=W/r.width,x=(ev.clientX-r.left)*sx,y=(ev.clientY-r.top)*sx,b=null,bd=24*sx;
@@ -869,21 +964,78 @@ public final class BestEfforts {
             // ---- on the bike
             if(RIDES[0].length){
               document.getElementById('bike').hidden=false;
-              // Running and cycling as tabs; the choice is kept (and #fietsen / #cycling opens the bike tab).
-              var TABKEY='garmin-best-efforts-tab',tabs=document.getElementById('tabs');tabs.hidden=false;
-              function showTab(t,keep){tabs.querySelectorAll('button').forEach(function(b){var on=b.dataset.tab==t;b.setAttribute('aria-selected',on);b.tabIndex=on?0:-1});
-                document.getElementById('pane-run').hidden=t!='run';document.getElementById('pane-ride').hidden=t!='ride';
-                if(keep){try{localStorage.setItem(TABKEY,t)}catch(e){}history.replaceState(null,'',t=='ride'?'#'+L('cycling','fietsen'):location.pathname+location.search)}}
-              tabs.addEventListener('click',function(ev){var b=ev.target.closest('button[data-tab]');if(b)showTab(b.dataset.tab,true)});
-              tabs.addEventListener('keydown',function(ev){if(ev.key!='ArrowLeft'&&ev.key!='ArrowRight')return;
-                var t=tabs.querySelector('[aria-selected=true]').dataset.tab=='run'?'ride':'run';showTab(t,true);tabs.querySelector('[data-tab='+t+']').focus()});
-              var start='run';try{start=localStorage.getItem(TABKEY)||'run'}catch(e){}
-              if(/^#(fietsen|cycling|ride)$/.test(location.hash))start='ride';else if(/^#(lopen|running|run)$/.test(location.hash))start='run';
-              showTab(start=='ride'?'ride':'run',false);
               document.getElementById('rideWatches').innerHTML=RIDE.map(function(d,k){return watch(best(RIDES[k]),d,'speed',RIDES[k])}).join('');
               var rh=document.getElementById('rideCharts');
               RIDE.forEach(function(d,k){chart(rh,RIDES[k],d,RIDEC,'speed')});
             }
+
+            // ---- on foot
+            var WALKS=WALK.map(function(d,k){return efforts(B.walk,k,d)});
+            if(B.walk.length){
+              var wc0=B.walk.length.toLocaleString('en-US').replace(/,/g,' ');
+              document.getElementById('walkLede').textContent=NL
+                ?'Het snelste stuk van elke afstand binnen je '+wc0+' wandelingen en tochten sinds '+fmtDate(B.walk[0][0])+'. Bruto tijd: een pauze binnen het stuk telt mee.'
+                :'The quickest stretch of each distance inside your '+wc0+' walks and hikes since '+fmtDate(B.walk[0][0])+'. Elapsed time: a break inside the stretch counts.';
+              document.getElementById('walkWatches').innerHTML=WALK.map(function(d,k){return watch(best(WALKS[k]),d,'pace',WALKS[k])}).join('');
+              var wh=document.getElementById('walkCharts');
+              WALK.forEach(function(d,k){chart(wh,WALKS[k],d,WALKC,'pace')});
+            }
+
+            // ---- in the pool: the fastest 50 m … 1000 m over consecutive lengths
+            var POOLS=POOL.map(function(d,k){return efforts(B.pool,k,d)});
+            if(POOLS[0].length){
+              document.getElementById('poolPart').hidden=false;
+              var pc0=B.pool.length.toLocaleString('en-US').replace(/,/g,' ');
+              document.getElementById('poolLede').textContent=NL
+                ?'De snelste aaneengesloten baantjes van elke afstand, uit je '+pc0+' zwembeurten in het zwembad sinds '+fmtDate(B.pool[0][0])+'. De rust aan de kant telt mee als ze tussen de baantjes valt.'
+                :'The fastest consecutive lengths for each distance, from your '+pc0+' pool swims since '+fmtDate(B.pool[0][0])+'. Rest at the wall counts when it falls between the lengths.';
+              document.getElementById('poolWatches').innerHTML=POOL.map(function(d,k){return watch(best(POOLS[k]),d,'pace',POOLS[k])}).join('');
+              var ph=document.getElementById('poolCharts');
+              POOL.forEach(function(d,k){chart(ph,POOLS[k],d,SWIMC,'pace')});
+            }
+
+            // ---- in open water: GPS loses its fix under water, so how far and how long, not how fast
+            if(B.ows.length){
+              document.getElementById('owsPart').hidden=false;
+              var OW=B.ows.map(function(r){return {date:r[0],name:r[2],sport:r[3],start:r[4],km:r[5],secs:r[6],h:r[9],est:r[10],n:dayNo(r[0])}});
+              var far=OW.reduce(function(b,e){return !b||e.km>b.km?e:b},null),long=OW.reduce(function(b,e){return !b||e.secs>b.secs?e:b},null);
+              var tot=OW.reduce(function(s,e){return s+e.secs},0),totKm=OW.reduce(function(s,e){return s+e.km},0);
+              document.getElementById('owsLede').textContent=NL
+                ?'Je '+OW.length+' zwemtochten in open water sinds '+fmtDate(OW[0].date)+', samen '+fmtM(totKm*1000)+' in '+fmtRough(tot)+'. Een snelste stuk is er niet: onder water verliest het horloge zijn GPS, '
+                  +'dus de afstand (≈) is meestal geschat uit je zwemtijd en je tempo in het zwembad.'
+                :'Your '+OW.length+' open-water swims since '+fmtDate(OW[0].date)+', '+fmtM(totKm*1000)+' in '+fmtRough(tot)+' altogether. There is no fastest stretch: under water the watch loses its GPS, '
+                  +'so the distance (≈) is mostly estimated from your swim time and your pool pace.';
+              function owName(e){return (ICONS[e.sport]||'')+' '+esc(e.name||L('Swim','Zwemmen'))}
+              function owWatch(title,big,small,e){return '<article class="watch"><h3>'+title+'</h3><p class="time">'+big+'</p><p class="pace">'+small+'</p>'
+                +'<p class="src"><a href="'+e.h+'">'+owName(e)+'</a><br><span>'+fmtDate(e.date)+'</span></p></article>'}
+              document.getElementById('owsWatches').innerHTML=owWatch(long===far?L('Furthest and longest','Verste en langste'):L('Furthest','Verste'),(far.est?'≈ ':'')+fmtM(far.km*1000),fmtT(far.secs),far)
+                +(long!==far?owWatch(L('Longest','Langste'),fmtT(long.secs),(long.est?'≈ ':'')+fmtM(long.km*1000),long):'');
+              var list=OW.slice().sort(function(a,b){return b.secs-a.secs}).slice(0,15);
+              document.getElementById('owsTable').innerHTML='<thead><tr><th scope="col">'+L('Date','Datum')+'</th><th scope="col">'+L('Swim','Zwemtocht')+'</th><th scope="col">'+L('Time','Tijd')
+                +'</th><th scope="col">'+L('Distance','Afstand')+'</th></tr></thead><tbody>'
+                +list.map(function(e){return '<tr><th scope="row">'+fmtDate(e.date)+'</th><td><a href="'+e.h+'">'+owName(e)+'</a></td><td>'+fmtT(e.secs)+'</td><td>'+(e.est?'≈ ':'')+fmtM(e.km*1000)+'</td></tr>'}).join('')
+                +'</tbody>';
+            }
+
+            // ---- the sports as tabs; the choice is kept, and #fietsen, #wandelen, #zwemmen (or #cycling, #walking, #swimming) open one
+            (function(){
+              var has={run:B.run.length>0,ride:RIDES[0].length>0,walk:B.walk.length>0,swim:POOLS[0].length>0||B.ows.length>0};
+              var HASH={run:['lopen','running','run'],ride:['fietsen','cycling','ride'],walk:['wandelen','walking','walk'],swim:['zwemmen','swimming','swim']};
+              var TABS=Object.keys(has).filter(function(t){return has[t]});
+              if(TABS.length<2)return;
+              var TABKEY='garmin-best-efforts-tab',tabs=document.getElementById('tabs');tabs.hidden=false;
+              tabs.querySelectorAll('button').forEach(function(b){b.hidden=!has[b.dataset.tab]});
+              function showTab(t,keep){tabs.querySelectorAll('button').forEach(function(b){var on=b.dataset.tab==t;b.setAttribute('aria-selected',on);b.tabIndex=on?0:-1});
+                Object.keys(has).forEach(function(k){document.getElementById('pane-'+k).hidden=k!=t});
+                if(keep){try{localStorage.setItem(TABKEY,t)}catch(e){}history.replaceState(null,'',t=='run'?location.pathname+location.search:'#'+HASH[t][NL?0:1])}}
+              tabs.addEventListener('click',function(ev){var b=ev.target.closest('button[data-tab]');if(b)showTab(b.dataset.tab,true)});
+              tabs.addEventListener('keydown',function(ev){if(ev.key!='ArrowLeft'&&ev.key!='ArrowRight')return;
+                var i=TABS.indexOf(tabs.querySelector('[aria-selected=true]').dataset.tab),t=TABS[(i+(ev.key=='ArrowRight'?1:TABS.length-1))%TABS.length];
+                showTab(t,true);tabs.querySelector('[data-tab='+t+']').focus()});
+              var start='run';try{start=localStorage.getItem(TABKEY)||'run'}catch(e){}
+              var h=location.hash.slice(1);Object.keys(HASH).forEach(function(k){if(HASH[k].indexOf(h)>=0)start=k});
+              showTab(TABS.indexOf(start)>=0?start:TABS[0],false);
+            })();
             })();
             """;
 }
