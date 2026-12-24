@@ -598,6 +598,7 @@ public class DescribeGarminFile {
             h.append(Site.nav("", 2));
             // The way around first, then the day and its activities; where the values come from is at the end, folded.
             nav();
+            h.append("<div class=\"day-foot\"><a class=\"day-big\" id=\"prevDay2\" hidden></a><a class=\"day-big next\" id=\"nextDay2\" hidden></a></div>");
             header();
             for (int i = 0; i < day.activities.size(); i++) activity(day.activities.get(i), i);
             if (day.wellness != null) wellness();
@@ -618,7 +619,7 @@ public class DescribeGarminFile {
         void header() {
             String weekday = day.date.getDayOfWeek().getDisplayName(TextStyle.FULL, Locale.ENGLISH);
             String label = esc(accountLabel(account));
-            h.append("<header><div class=\"eyebrow\" data-nl=\"Garmin-dagrapport · ").append(esc(label)).append("\">Garmin day report · ").append(label)
+            h.append("<header class=\"dayhead\"><div class=\"title\"><div class=\"eyebrow\" data-nl=\"Garmin-dagrapport · ").append(esc(label)).append("\">Garmin day report · ").append(label)
                     .append("</div><h1 data-nl=\"").append(weekdayNl(day.date)).append(" ").append(day.date.getDayOfMonth()).append(" ")
                     .append(monthNl(day.date)).append(" ").append(day.date.getYear()).append("\">")
                     .append(weekday).append(" ").append(day.date.getDayOfMonth()).append(" ")
@@ -626,7 +627,7 @@ public class DescribeGarminFile {
                     .append(day.date.getYear()).append("</h1>");
             String device = deviceName();
             if (!device.isEmpty()) h.append("<p class=\"sub\">").append(t("Recorded with", "Opgenomen met")).append(" ").append(esc(device)).append("</p>");
-            h.append("</header>");
+            h.append("</div>");
 
             double dist = 0, time = 0, cal = 0;
             // Excluded activities (sport-overrides.tsv) and accidental recordings are shown below but not counted.
@@ -642,24 +643,33 @@ public class DescribeGarminFile {
             }
             final double dist0 = dist, time0 = time, cal0 = cal;
             final String distField = anyCorrected ? "sum of summaryDTO.distance, swims at their corrected distance" : "sum of summaryDTO.distance";
-            tiles(() -> {
-                tile(counted.size() + (notCounted > 0 ? " <small>(+" + notCounted + " " + t("not counted", "niet geteld") + ")</small>" : ""),
-                        "Activities", "count of activity files for this date", null);
-                if (dist0 > 0) tile(fmtDist(dist0), "Activity distance", distField, "JSON");
-                if (time0 > 0) tile(fmtDur(time0), "Activity time", "sum of summaryDTO.duration", "JSON");
-                if (cal0 > 0) tile(fmtNum(cal0, 0) + " kcal", "Activity calories", "sum of summaryDTO.calories", "JSON");
-                Map<String, Object> ds = asMap(at(day.wellness, "dailySummary"));
-                if (ds != null) {
-                    Double steps = num(ds.get("totalSteps"));
-                    if (steps != null) tile(fmtNum(steps, 0), "Steps", "dailySummary.totalSteps", "Wellness");
-                    Double kcal = num(ds.get("totalKilocalories"));
-                    if (kcal != null) tile(fmtNum(kcal, 0) + " kcal", "Total burned", "dailySummary.totalKilocalories", "Wellness");
-                    Double rhr = num(ds.get("restingHeartRate"));
-                    if (rhr != null) tile(fmtNum(rhr, 0) + " bpm", "Resting HR", "dailySummary.restingHeartRate", "Wellness");
-                    Double sleepScore = num(at(day.wellness, "sleep", "dailySleepDTO", "sleepScores", "overall", "value"));
-                    if (sleepScore != null) tile(fmtNum(sleepScore, 0), "Sleep score", "sleep.dailySleepDTO.sleepScores.overall.value", "Wellness");
-                }
-            });
+            int n = counted.size();
+            Grp act = new Grp("Activities", "Activiteiten");
+            String count = t(n + (n == 1 ? " activity" : " activities"), n + (n == 1 ? " activiteit" : " activiteiten"))
+                    + (notCounted > 0 ? " (+" + notCounted + " " + t("not counted", "niet geteld") + ")" : "");
+            if (dist0 > 0) act.big(fmtDist(dist0), count, distField, "JSON");
+            else act.big(String.valueOf(n), count, "count of activity files for this date", null);
+            if (time0 > 0) act.row("Time", "Tijd", esc(fmtDur(time0)), "sum of summaryDTO.duration", "JSON");
+            if (cal0 > 0) act.row("Calories", "Calorieën", esc(fmtNum(cal0, 0) + " kcal"), "sum of summaryDTO.calories", "JSON");
+            Grp dg = new Grp("The day", "De dag");
+            Map<String, Object> ds = asMap(at(day.wellness, "dailySummary"));
+            if (ds != null) {
+                Double steps = num(ds.get("totalSteps"));
+                if (steps != null) dg.big(fmtNum(steps, 0), t("steps", "stappen"), "dailySummary.totalSteps", "Wellness");
+                dg.w(ds, "totalKilocalories", "Total burned", "Totaal verbruikt", v -> fmtNum(v, 0) + " kcal", "dailySummary.");
+                dg.w(ds, "restingHeartRate", "Resting heart rate", "Rusthartslag", v -> fmtNum(v, 0) + " bpm", "dailySummary.");
+                Double sleepScore = num(at(day.wellness, "sleep", "dailySleepDTO", "sleepScores", "overall", "value"));
+                if (sleepScore != null) dg.row("Sleep score", "Slaapscore", fmtNum(sleepScore, 0), "sleep.dailySleepDTO.sleepScores.overall.value", "Wellness");
+            }
+            Map<String, String> files = new HashMap<>();
+            String jsons = String.join(", ", counted.stream().filter(a -> a.files.json != null).map(a -> a.files.json.getFileName().toString()).toList());
+            if (!jsons.isEmpty()) files.put("JSON", jsons);
+            if (day.wellnessFile != null) files.put("Wellness", day.wellnessFile.getFileName().toString());
+            srcFiles = files;
+            // One activity: its own card follows right away with the same numbers.
+            if (n == 1 && notCounted == 0) groups(dg);
+            else groups(act, dg);
+            h.append("</header>");
         }
 
         String deviceName() {
@@ -806,14 +816,17 @@ public class DescribeGarminFile {
                                         + esc(sportNameNl(a.sport)) + ": " + esc(a.sportReason) + ". De gedownloade bestanden zijn ongewijzigd."))
                         .append("</p>");
 
-            if (s != null) activityTiles(a, s, jsonName);
+            if (s != null) summaryGroups(a, s, jsonName);
             correctionNote(a);
-            fitSessionTiles(a);
+            if (s == null) fitSessionTiles(a);
             mapBlock(a, idx);
             activityCharts(a);
             hrZones(a);
             laps(a);
             swimLengths(a);
+            // What only matters when digging: folded, at the end of the activity.
+            h.append("<details class=\"tech\"><summary>").append(t("Devices, events and every field in the files", "Toestellen, gebeurtenissen en alle velden uit de bestanden"))
+                    .append("</summary>");
             devices(a);
             events(a);
 
@@ -830,7 +843,7 @@ public class DescribeGarminFile {
             if (a.gpx != null) {
                 details("GPX file — track content", "GPX", a.files.gpx.getFileName().toString(), () -> gpxDetails(a.gpx));
             }
-            h.append("</section>");
+            h.append("</details></section>");
         }
 
         void correctionNote(Activity a) {
@@ -947,6 +960,311 @@ public class DescribeGarminFile {
                 String label = str(s.get("trainingEffectLabel"));
                 if (!label.isEmpty()) tile(humanize(label), "Primary benefit", "summaryDTO.trainingEffectLabel", "JSON");
             });
+        }
+
+        /**
+         * The activity's numbers in groups (distance and time, speed, heart rate, height, training, cadence, power,
+         * body): each with its headline value and the rest in a short list. From the JSON summary, completed with the
+         * FIT session's values the summary lacks; the field behind each number is in its tooltip.
+         */
+        void summaryGroups(Activity a, Map<String, Object> s, String file) {
+            String sport = a.shownSport();
+            boolean swim = sport.contains("swim"), run = sport.contains("run"), bike = sport.contains("cycl") || sport.contains("bik") || sport.contains("ride");
+            boolean pace = swim || run || sport.contains("walk") || sport.contains("hik");
+            FitMessage fs = a.fit == null ? null : a.fit.first(18);
+            String fitFile = a.fit == null ? null : a.files.fit.getFileName().toString();
+            String profile = fs != null && fs.has(110) ? fs.display(110) : "";
+            h.append("<p class=\"from\">").append(chip("JSON")).append(" <code>").append(esc(file)).append("</code> · summaryDTO");
+            if (fs != null) h.append(" &nbsp;").append(chip("FIT")).append(" <code>").append(esc(fitFile)).append("</code> · session");
+            if (!profile.isEmpty()) h.append(" · ").append(t("sport profile", "sportprofiel")).append(" <b>").append(esc(profile)).append("</b>");
+            h.append(" · ").append(t("hover a number for its field", "wijs een getal aan voor het veld")).append("</p>");
+            List<Grp> gs = new ArrayList<>();
+
+            Grp g = new Grp("Distance and time", "Afstand en tijd");
+            double shown = a.shownDistance();
+            Double garminDist = num(s.get("distance"));
+            if (shown > 0) g.big(fmtDist(shown), garminDist != null && Math.abs(garminDist - shown) > 1 ? t("corrected · Garmin " + esc(fmtDist(garminDist)), "gecorrigeerd · Garmin " + esc(fmtDist(garminDist))) : "",
+                    "summaryDTO.distance = " + s.get("distance"), "JSON");
+            g.json(s, "duration", "Duration", "Duur", DescribeGarminFile::fmtDur);
+            g.json(s, "movingDuration", "Moving", "In beweging", DescribeGarminFile::fmtDur);
+            g.json(s, "elapsedDuration", "Elapsed", "Totale tijd", DescribeGarminFile::fmtDur);
+            g.json(s, "poolLength", "Pool", "Zwembad", v -> fmtNum(v, 0) + " m");
+            g.json(s, "numberOfActiveLengths", "Lengths", "Baantjes", v -> fmtNum(v, 0));
+            gs.add(g);
+
+            g = new Grp("Speed", "Snelheid");
+            Double avg = num(s.get("averageSpeed")), mov = num(s.get("averageMovingSpeed")), max = num(s.get("maxSpeed"));
+            java.util.function.DoubleFunction<String> kmh = v -> fmtNum(v * 3.6, 1) + " km/h";
+            java.util.function.DoubleFunction<String> both = pace ? v -> fmtPace(v, swim) + " <small>" + kmh.apply(v) + "</small>" : kmh;
+            if (avg != null && avg > 0) g.big(pace ? fmtPace(avg, swim) : kmh.apply(avg), pace ? t("average · " + kmh.apply(avg), "gemiddeld · " + kmh.apply(avg)) : t("average", "gemiddeld"),
+                    "summaryDTO.averageSpeed = " + s.get("averageSpeed"), "JSON");
+            if (mov != null && mov > 0) g.row("Moving", "In beweging", both.apply(mov), "summaryDTO.averageMovingSpeed = " + s.get("averageMovingSpeed"), "JSON");
+            if (max != null && max > 0) g.row("Fastest", "Snelste", both.apply(max), "summaryDTO.maxSpeed = " + s.get("maxSpeed"), "JSON");
+            gs.add(g);
+
+            g = new Grp("Heart rate", "Hartslag");
+            Double hr = num(s.get("averageHR"));
+            if (hr != null) g.big(fmtNum(hr, 0) + " bpm", t("average", "gemiddeld"), "summaryDTO.averageHR = " + s.get("averageHR"), "JSON");
+            g.json(s, "maxHR", "Highest", "Hoogste", v -> fmtNum(v, 0) + " bpm");
+            if (!g.json(s, "minHR", "Lowest", "Laagste", v -> fmtNum(v, 0) + " bpm")) g.fit(fs, 64, "Lowest", "Laagste", v -> fmtNum(v, 0) + " bpm");
+            g.fit(fs, 192, "Avg SpO₂", "Gem. SpO₂", v -> fmtNum(v, 0) + " %");
+            g.fit(fs, 193, "Avg stress", "Gem. stress", v -> fmtNum(v, 0));
+            gs.add(g);
+
+            g = new Grp("Climbing", "Hoogte");
+            Double gain = num(s.get("elevationGain"));
+            Map<String, Object> entry = a.summaryEntry();
+            if (gain != null && ElevationCorrection.corrected(entry)) {
+                g.big("≈ ↑ " + fmtNum(ElevationCorrection.gainOf(entry), 0) + " m", t("estimated: the altimeter went wrong · Garmin " + fmtNum(gain, 0) + " m",
+                        "geschat: de hoogtemeter liep fout · Garmin " + fmtNum(gain, 0) + " m"), "summaryDTO.elevationGain = " + s.get("elevationGain"), "JSON");
+            } else if (gain != null && !swim) g.big("↑ " + fmtNum(gain, 0) + " m", t("climbed", "geklommen"), "summaryDTO.elevationGain = " + s.get("elevationGain"), "JSON");
+            if (!swim) {
+                g.json(s, "elevationLoss", "Descended", "Gedaald", v -> "↓ " + fmtNum(v, 0) + " m");
+                Double hi = num(s.get("maxElevation")), lo = num(s.get("minElevation"));
+                if (hi != null && lo != null) g.row("Lowest – highest", "Laagste – hoogste", fmtNum(lo, 0) + " – " + fmtNum(hi, 0) + " m",
+                        "summaryDTO.minElevation = " + s.get("minElevation") + ", maxElevation = " + s.get("maxElevation"), "JSON");
+            }
+            gs.add(g);
+
+            g = new Grp("Training", "Training");
+            Double te = num(s.get("trainingEffect"));
+            String benefit = str(s.get("trainingEffectLabel"));
+            if (te != null) g.big(fmtNum(te, 1) + " <small>" + t("aerobic", "aeroob") + "</small>",
+                    teMessage(str(s.get("aerobicTrainingEffectMessage"))), "summaryDTO.trainingEffect = " + s.get("trainingEffect"), "JSON");
+            Double ana = num(s.get("anaerobicTrainingEffect"));
+            if (ana != null) g.row("Anaerobic", "Anaeroob", fmtNum(ana, 1), "summaryDTO.anaerobicTrainingEffect = " + s.get("anaerobicTrainingEffect"), "JSON",
+                    teMessage(str(s.get("anaerobicTrainingEffectMessage"))));
+            if (!benefit.isEmpty()) g.row("Main benefit", "Belangrijkste effect", benefitLabel(benefit), "summaryDTO.trainingEffectLabel = " + benefit, "JSON");
+            g.json(s, "activityTrainingLoad", "Load", "Belasting", v -> fmtNum(v, 0));
+            Double mod = num(s.get("moderateIntensityMinutes")), vig = num(s.get("vigorousIntensityMinutes"));
+            g.json(s, "moderateIntensityMinutes", "Moderate intensity", "Matige intensiteit", v -> fmtNum(v, 0) + " min");
+            g.json(s, "vigorousIntensityMinutes", "Vigorous intensity", "Hoge intensiteit", v -> fmtNum(v, 0) + " min");
+            g.fit(fs, 35, "Training stress score", "Training stress score", v -> fmtNum(v, 0));
+            g.fit(fs, 36, "Intensity factor", "Intensiteitsfactor", v -> fmtNum(v, 2));
+            gs.add(g);
+
+            if (swim) {
+                g = new Grp("Strokes", "Slagen");
+                Double sr = num(s.get("averageSwimCadence"));
+                if (sr != null) g.big(fmtNum(sr, 0) + " /min", t("stroke rate", "slagfrequentie"), "summaryDTO.averageSwimCadence = " + s.get("averageSwimCadence"), "JSON");
+                g.json(s, "averageStrokes", "Per length", "Per baan", v -> fmtNum(v, 0));
+                g.json(s, "averageSWOLF", "SWOLF", "SWOLF", v -> fmtNum(v, 0));
+                g.json(s, "totalNumberOfStrokes", "Total", "Totaal", v -> fmtNum(v, 0));
+            } else if (run || !bike && num(s.get("averageRunCadence")) != null) {
+                g = new Grp(run ? "Running form" : "Steps", run ? "Loopdynamiek" : "Passen");
+                Double cad = num(s.get("averageRunCadence"));
+                if (cad != null) g.big(fmtNum(cad, 0) + " spm", t("steps per minute", "passen per minuut"), "summaryDTO.averageRunCadence = " + s.get("averageRunCadence"), "JSON");
+                g.fit(fs, 134, "Step length", "Paslengte", v -> fmtNum(v / 1000, 2) + " m");
+                g.fit(fs, 89, "Vertical oscillation", "Verticale oscillatie", v -> fmtNum(v / 10, 1) + " cm");
+                g.fit(fs, 132, "Vertical ratio", "Verticale verhouding", v -> fmtNum(v, 1) + " %");
+                g.fit(fs, 91, "Ground contact", "Grondcontact", v -> fmtNum(v, 0) + " ms");
+            } else {
+                g = new Grp("Cadence", "Trapfrequentie");
+                Double cad = num(s.get("averageBikeCadence"));
+                if (cad != null) g.big(fmtNum(cad, 0) + " rpm", t("average", "gemiddeld"), "summaryDTO.averageBikeCadence = " + s.get("averageBikeCadence"), "JSON");
+                g.fit(fs, 19, "Highest", "Hoogste", v -> fmtNum(v, 0) + " rpm");
+            }
+            gs.add(g);
+
+            g = new Grp("Power", "Vermogen");
+            Double pw = num(s.get("averagePower"));
+            if (pw != null) g.big(fmtNum(pw, 0) + " W", t("average", "gemiddeld"), "summaryDTO.averagePower = " + s.get("averagePower"), "JSON");
+            if (!g.json(s, "normalizedPower", "Normalized", "Genormaliseerd", v -> fmtNum(v, 0) + " W")) g.fit(fs, 34, "Normalized", "Genormaliseerd", v -> fmtNum(v, 0) + " W");
+            g.fit(fs, 21, "Highest", "Hoogste", v -> fmtNum(v, 0) + " W");
+            g.fit(fs, 48, "Work", "Arbeid", v -> fmtNum(v / 1000, 0) + " kJ");
+            gs.add(g);
+
+            g = new Grp("Body", "Lichaam");
+            Double kcal = num(s.get("calories"));
+            if (kcal != null) g.big(fmtNum(kcal, 0) + " kcal", t("burned", "verbruikt"), "summaryDTO.calories = " + s.get("calories"), "JSON");
+            g.json(s, "steps", "Steps", "Stappen", v -> fmtNum(v, 0));
+            g.json(s, "waterEstimated", "Sweat loss (est.)", "Zweetverlies (schatting)", v -> fmtNum(v / 1000, 1) + " l");
+            g.json(s, "differenceBodyBattery", "Body Battery", "Body Battery", v -> (v > 0 ? "+" : "") + fmtNum(v, 0));
+            if (!g.json(s, "averageTemperature", "Temperature", "Temperatuur", v -> fmtNum(v, 0) + " °C")) g.fit(fs, 57, "Temperature", "Temperatuur", v -> fmtNum(v, 0) + " °C");
+            gs.add(g);
+
+            Map<String, String> files = new HashMap<>();
+            files.put("JSON", file);
+            if (fitFile != null) files.put("FIT", fitFile);
+            srcFiles = files;
+            groups(gs.toArray(Grp[]::new));
+        }
+
+        /** The file behind each source (JSON, FIT, Wellness) of the groups being written, for their tooltips. */
+        Map<String, String> srcFiles = Map.of();
+
+        /** Groups side by side; nothing when none has a value. */
+        void groups(Grp... gs) {
+            int before = h.length();
+            h.append("<div class=\"grps\">");
+            int inner = h.length(), n = 0;
+            for (Grp g : gs) {
+                int l = h.length();
+                g.render(h, srcFiles);
+                if (h.length() > l) n++;
+            }
+            if (h.length() == inner) h.setLength(before);
+            else {
+                // two or three cards share the full width instead of leaving an empty column on the right
+                if (n == 2 || n == 3) h.insert(before + "<div class=\"grps".length(), " n" + n);
+                h.append("</div>");
+            }
+        }
+
+        /** A Garmin status word ("PRODUCTIVE_3", "BALANCED", "Above targets") in English and Dutch. */
+        static String words(String key) {
+            String en = humanize(key.replaceAll("_\\d+$", ""));
+            if (en.isEmpty()) return "";
+            String nl = switch (en.toLowerCase(Locale.ROOT)) {
+                case "productive" -> "Productief";
+                case "maintaining" -> "Behouden";
+                case "recovery" -> "Herstel";
+                case "unproductive" -> "Onproductief";
+                case "detraining" -> "Conditieverlies";
+                case "peaking" -> "Piek";
+                case "overreaching" -> "Overbelasting";
+                case "strained" -> "Overbelast";
+                case "no status" -> "Geen status";
+                case "balanced" -> "In balans";
+                case "unbalanced" -> "Uit balans";
+                case "low" -> "Laag";
+                case "high" -> "Hoog";
+                case "very high" -> "Zeer hoog";
+                case "optimal" -> "Optimaal";
+                case "above targets" -> "Boven de doelen";
+                case "below targets" -> "Onder de doelen";
+                case "excellent" -> "Uitstekend";
+                case "good" -> "Goed";
+                case "fair" -> "Redelijk";
+                case "poor" -> "Slecht";
+                case "well trained" -> "Goed getraind";
+                case "trained" -> "Getraind";
+                case "intermediate" -> "Gemiddeld";
+                default -> en;
+            };
+            return t(esc(en), nl);
+        }
+
+        /** Garmin's training effect message ("HIGHLY_IMPROVING_VO2_MAX_13") in words, in English and Dutch. */
+        static String teMessage(String key) {
+            String k = key.replaceAll("_\\d+$", "");
+            if (k.isEmpty()) return "";
+            String[] parts = k.toLowerCase(Locale.ROOT).split("_");
+            Map<String, String> nl = Map.ofEntries(Map.entry("no", "geen"), Map.entry("minor", "klein"), Map.entry("some", "enig"),
+                    Map.entry("maintaining", "behoudt"), Map.entry("improving", "verbetert"), Map.entry("highly", "sterk"),
+                    Map.entry("impacting", "belast"), Map.entry("overreaching", "overbelast"), Map.entry("benefit", "effect"),
+                    Map.entry("aerobic", "aeroob"), Map.entry("anaerobic", "anaeroob"), Map.entry("base", "basis"),
+                    Map.entry("vo2", "VO₂"), Map.entry("max", "max"), Map.entry("lactate", "lactaat"), Map.entry("threshold", "drempel"),
+                    Map.entry("tempo", "tempo"), Map.entry("capacity", "capaciteit"), Map.entry("speed", "snelheid"),
+                    Map.entry("and", "en"), Map.entry("recovery", "herstel"), Map.entry("economy", "efficiëntie"));
+            StringBuilder en = new StringBuilder(), n = new StringBuilder();
+            for (String p : parts) {
+                if (en.length() > 0) { en.append(' '); n.append(' '); }
+                en.append(p.equals("vo2") ? "VO₂" : p);
+                n.append(nl.getOrDefault(p, p));
+            }
+            en.setCharAt(0, Character.toUpperCase(en.charAt(0)));
+            n.setCharAt(0, Character.toUpperCase(n.charAt(0)));
+            return t(esc(en.toString()), n.toString());
+        }
+
+        /** Garmin's primary benefit ("VO2MAX", "AEROBIC_BASE") in words. */
+        static String benefitLabel(String key) {
+            return switch (key) {
+                case "VO2MAX" -> "VO₂ max";
+                case "AEROBIC_BASE" -> t("Base", "Basis");
+                case "TEMPO" -> "Tempo";
+                case "LACTATE_THRESHOLD" -> t("Threshold", "Drempel");
+                case "ANAEROBIC_CAPACITY" -> t("Anaerobic", "Anaeroob");
+                case "SPRINT" -> "Sprint";
+                case "RECOVERY" -> t("Recovery", "Herstel");
+                default -> esc(humanize(key));
+            };
+        }
+
+        /** One group of {@link #summaryGroups}: a headline value and a list of the others. */
+        static final class Grp {
+            final String en, nl;
+            String big, caption, bigField, bigSrc;
+            final List<String[]> rows = new ArrayList<>();
+
+            Grp(String en, String nl) {
+                this.en = en;
+                this.nl = nl;
+            }
+
+            void big(String value, String caption, String field, String src) {
+                big = value;
+                this.caption = caption;
+                bigField = field;
+                bigSrc = src;
+            }
+
+            void row(String en, String nl, String value, String field, String src) {
+                row(en, nl, value, field, src, "");
+            }
+
+            /** With a note under the row (Garmin's training effect message). */
+            void row(String en, String nl, String value, String field, String src, String note) {
+                rows.add(new String[]{t(esc(en), nl), value, field, src, note});
+            }
+
+            boolean json(Map<String, Object> s, String key, String en, String nl, java.util.function.DoubleFunction<String> f) {
+                Double v = num(s.get(key));
+                if (v == null) return false;
+                row(en, nl, esc(f.apply(v)), "summaryDTO." + key + " = " + s.get(key), "JSON");
+                return true;
+            }
+
+            /** A wellness value ({@code prefix} + key in its tooltip); false when the file does not have it. */
+            boolean w(Map<String, Object> m, String key, String en, String nl, java.util.function.DoubleFunction<String> f, String prefix) {
+                Double v = m == null ? null : num(m.get(key));
+                if (v == null) return false;
+                row(en, nl, esc(f.apply(v)), prefix + key + " = " + m.get(key), "Wellness");
+                return true;
+            }
+
+            void fit(FitMessage m, int field, String en, String nl, java.util.function.DoubleFunction<String> f) {
+                if (m == null || !m.has(field)) return;
+                Double v = m.scaled(field);
+                FitProfile.F pf = FitProfile.field(18, field);
+                if (v == null || pf == null) return;
+                row(en, nl, esc(f.apply(v)), "FIT session." + pf.name() + " = " + m.display(field), "FIT");
+            }
+
+            /** The tooltip: the field, and the file it is in. */
+            static String tip(String field, String src, Map<String, String> files) {
+                String f = src == null ? null : files.get(src);
+                return f == null ? field : field + "\n" + src + ": " + f;
+            }
+
+            void render(StringBuilder h, Map<String, String> files) {
+                if (big == null && rows.isEmpty()) return;
+                Set<String> srcs = new LinkedHashSet<>();
+                if (bigSrc != null) srcs.add(bigSrc);
+                for (String[] r : rows) if (r[3] != null) srcs.add(r[3]);
+                h.append("<section class=\"grp\"><h4>").append(t(esc(en), nl));
+                // With the sources shown: which files this group comes from.
+                if (!srcs.isEmpty()) {
+                    h.append("<span class=\"srcs\">");
+                    for (String x : srcs) h.append(chip(x));
+                    h.append("</span>");
+                }
+                h.append("</h4>");
+                if (big != null) {
+                    h.append("<div class=\"big\" title=\"").append(esc(tip(bigField, bigSrc, files))).append("\">").append(big.contains("<") ? big : esc(big)).append("</div>");
+                    if (!caption.isEmpty()) h.append("<div class=\"cap\">").append(caption).append("</div>");
+                }
+                if (!rows.isEmpty()) {
+                    h.append(big == null ? "<dl class=\"only\">" : "<dl>");
+                    for (String[] r : rows)
+                        h.append("<div title=\"").append(esc(tip(r[2], r[3], files))).append("\"><dt>").append(r[0]).append("</dt><dd>").append(r[1])
+                                .append(r[3].equals("FIT") ? "<i class=\"fit\">FIT</i>" : "").append("</dd>")
+                                .append(r[4].isEmpty() ? "" : "<small class=\"msg\">" + r[4] + "</small>").append("</div>");
+                    h.append("</dl>");
+                }
+                h.append("</section>");
+            }
         }
 
         void jt(Map<String, Object> s, String key, String label, java.util.function.DoubleFunction<String> f) {
@@ -1393,42 +1711,63 @@ public class DescribeGarminFile {
             ZoneId zone = ZoneId.systemDefault();
             h.append("<section class=\"card\" id=\"wellness\"><h2>❤ Health &amp; wellness</h2>");
             h.append(srcLine("Wellness", file, "Garmin Connect daily snapshot (" + day.wellnessFile + ")"));
+            srcFiles = Map.of("Wellness", file);
 
             Map<String, Object> ds = asMap(w.get("dailySummary"));
             if (ds != null) {
                 h.append("<h3>Day summary</h3>");
-                tiles(() -> {
-                    wt(ds, "totalSteps", "Steps", v -> fmtNum(v, 0) + goal(ds, "dailyStepGoal"));
-                    wt(ds, "totalDistanceMeters", "Total distance", v -> fmtDist(v));
-                    wt(ds, "totalKilocalories", "Total calories", v -> fmtNum(v, 0) + " kcal");
-                    wt(ds, "activeKilocalories", "Active calories", v -> fmtNum(v, 0) + " kcal");
-                    wt(ds, "bmrKilocalories", "Resting (BMR) calories", v -> fmtNum(v, 0) + " kcal");
-                    wt(ds, "restingHeartRate", "Resting HR", v -> fmtNum(v, 0) + " bpm" + sub(ds, "lastSevenDaysAvgRestingHeartRate", "7-day avg "));
-                    wt(ds, "minHeartRate", "Min HR", v -> fmtNum(v, 0) + " bpm");
-                    wt(ds, "maxHeartRate", "Max HR", v -> fmtNum(v, 0) + " bpm");
-                    wt(ds, "moderateIntensityMinutes", "Moderate intensity", v -> fmtNum(v, 0) + " min");
-                    wt(ds, "vigorousIntensityMinutes", "Vigorous intensity", v -> fmtNum(v, 0) + " min");
-                    wt(ds, "floorsAscended", "Floors up", v -> fmtNum(v, 0) + goal(ds, "userFloorsAscendedGoal"));
-                    wt(ds, "floorsDescended", "Floors down", v -> fmtNum(v, 0));
-                    wt(ds, "averageStressLevel", "Avg stress", v -> fmtNum(v, 0) + sub(ds, "maxStressLevel", "max "));
-                    wt(ds, "bodyBatteryHighestValue", "Body battery high", v -> fmtNum(v, 0));
-                    wt(ds, "bodyBatteryLowestValue", "Body battery low", v -> fmtNum(v, 0));
-                    wt(ds, "bodyBatteryChargedValue", "Body battery charged", v -> "+" + fmtNum(v, 0));
-                    wt(ds, "bodyBatteryDrainedValue", "Body battery drained", v -> "−" + fmtNum(v, 0));
-                    wt(ds, "bodyBatteryAtWakeTime", "Body battery at wake", v -> fmtNum(v, 0));
-                    wt(ds, "avgWakingRespirationValue", "Waking respiration", v -> fmtNum(v, 0) + " brpm");
-                    wt(ds, "averageSpo2", "Avg SpO₂", v -> fmtNum(v, 0) + " %");
-                    wt(ds, "lowestSpo2", "Lowest SpO₂", v -> fmtNum(v, 0) + " %");
-                    wt(ds, "highlyActiveSeconds", "Highly active", v -> fmtDur(v));
-                    wt(ds, "activeSeconds", "Active", v -> fmtDur(v));
-                    wt(ds, "sedentarySeconds", "Sedentary", v -> fmtDur(v));
-                    wt(ds, "sleepingSeconds", "Sleeping", v -> fmtDur(v));
-                });
+                Grp mv = new Grp("Moving", "Beweging");
+                Double steps = num(ds.get("totalSteps")), stepGoal = num(ds.get("dailyStepGoal"));
+                if (steps != null) mv.big(fmtNum(steps, 0), t("steps", "stappen") + (stepGoal == null ? "" : " · " + t("goal ", "doel ") + fmtNum(stepGoal, 0)),
+                        "dailySummary.totalSteps", "Wellness");
+                mv.w(ds, "totalDistanceMeters", "Distance", "Afstand", v -> fmtDist(v), "dailySummary.");
+                mv.w(ds, "floorsAscended", "Floors up", "Verdiepingen op", v -> fmtNum(v, 0) + goal(ds, "userFloorsAscendedGoal"), "dailySummary.");
+                mv.w(ds, "floorsDescended", "Floors down", "Verdiepingen af", v -> fmtNum(v, 0), "dailySummary.");
+                mv.w(ds, "moderateIntensityMinutes", "Moderate intensity", "Matige intensiteit", v -> fmtNum(v, 0) + " min", "dailySummary.");
+                mv.w(ds, "vigorousIntensityMinutes", "Vigorous intensity", "Hoge intensiteit", v -> fmtNum(v, 0) + " min", "dailySummary.");
+
+                Grp kc = new Grp("Calories", "Calorieën");
+                Double kcal = num(ds.get("totalKilocalories"));
+                if (kcal != null) kc.big(fmtNum(kcal, 0) + " kcal", t("burned in total", "in totaal verbruikt"), "dailySummary.totalKilocalories", "Wellness");
+                kc.w(ds, "activeKilocalories", "Active", "Actief", v -> fmtNum(v, 0) + " kcal", "dailySummary.");
+                kc.w(ds, "bmrKilocalories", "At rest (BMR)", "In rust (BMR)", v -> fmtNum(v, 0) + " kcal", "dailySummary.");
+
+                Grp hr = new Grp("Heart and breathing", "Hart en ademhaling");
+                Double rhr = num(ds.get("restingHeartRate")), rhr7 = num(ds.get("lastSevenDaysAvgRestingHeartRate"));
+                if (rhr != null) hr.big(fmtNum(rhr, 0) + " bpm", t("resting", "in rust") + (rhr7 == null ? "" : " · " + t("7-day avg ", "gem. 7 dagen ") + fmtNum(rhr7, 0)),
+                        "dailySummary.restingHeartRate", "Wellness");
+                hr.w(ds, "minHeartRate", "Lowest", "Laagste", v -> fmtNum(v, 0) + " bpm", "dailySummary.");
+                hr.w(ds, "maxHeartRate", "Highest", "Hoogste", v -> fmtNum(v, 0) + " bpm", "dailySummary.");
+                hr.w(ds, "avgWakingRespirationValue", "Breathing (awake)", "Ademhaling (wakker)", v -> fmtNum(v, 0) + " brpm", "dailySummary.");
+                hr.w(ds, "averageSpo2", "Avg SpO₂", "Gem. SpO₂", v -> fmtNum(v, 0) + " %", "dailySummary.");
+                hr.w(ds, "lowestSpo2", "Lowest SpO₂", "Laagste SpO₂", v -> fmtNum(v, 0) + " %", "dailySummary.");
+
+                Grp st = new Grp("Stress and Body Battery", "Stress en Body Battery");
+                Double stress = num(ds.get("averageStressLevel")), maxStress = num(ds.get("maxStressLevel"));
+                if (stress != null) st.big(fmtNum(stress, 0), t("average stress", "gemiddelde stress") + (maxStress == null ? "" : " · max " + fmtNum(maxStress, 0)),
+                        "dailySummary.averageStressLevel", "Wellness");
+                Double bbHi = num(ds.get("bodyBatteryHighestValue")), bbLo = num(ds.get("bodyBatteryLowestValue"));
+                if (bbHi != null && bbLo != null) st.row("Body Battery", "Body Battery", fmtNum(bbLo, 0) + " – " + fmtNum(bbHi, 0),
+                        "dailySummary.bodyBatteryLowestValue, bodyBatteryHighestValue", "Wellness");
+                st.w(ds, "bodyBatteryAtWakeTime", "At wake-up", "Bij ontwaken", v -> fmtNum(v, 0), "dailySummary.");
+                st.w(ds, "bodyBatteryChargedValue", "Charged", "Opgeladen", v -> "+" + fmtNum(v, 0), "dailySummary.");
+                st.w(ds, "bodyBatteryDrainedValue", "Drained", "Verbruikt", v -> "−" + fmtNum(v, 0), "dailySummary.");
+
+                Grp tm = new Grp("The day's hours", "De uren van de dag");
+                tm.w(ds, "highlyActiveSeconds", "Highly active", "Zeer actief", v -> fmtDur(v), "dailySummary.");
+                tm.w(ds, "activeSeconds", "Active", "Actief", v -> fmtDur(v), "dailySummary.");
+                tm.w(ds, "sedentarySeconds", "Sedentary", "Inactief", v -> fmtDur(v), "dailySummary.");
+                tm.w(ds, "sleepingSeconds", "Sleeping", "Slapen", v -> fmtDur(v), "dailySummary.");
+                groups(mv, kc, hr, st, tm);
                 String fb = str(at(ds, "bodyBatteryDynamicFeedbackEvent", "feedbackLongType"));
                 if (!fb.isEmpty()) h.append("<p class=\"note\">").append(t("Body battery feedback:", "Body Battery-feedback:")).append(" ").append(esc(humanize(fb))).append("</p>");
             }
 
             sleep(w, zone);
+            // Recovery and training right after the night; the charts through the day come after.
+            hrv(w, zone);
+            readiness(w);
+            training(w);
 
             Series hrS = pairs(at(w, "heartRate", "heartRateValues"), 1);
             Series stress = pairs(at(w, "stress", "stressValuesArray"), 1).positiveOnly();
@@ -1459,20 +1798,20 @@ public class DescribeGarminFile {
             }
 
             bodyBatteryEvents(w, zone);
-            hrv(w, zone);
-            readiness(w);
-            training(w);
 
             Series im = pairs(at(w, "intensityMinutes", "imValuesArray"), 1);
             if (!im.isEmpty()) {
                 h.append("<h3>Intensity minutes</h3>");
-                tiles(() -> {
-                    Map<String, Object> m = asMap(w.get("intensityMinutes"));
-                    wt(m, "weeklyTotal", "This week", v -> fmtNum(v, 0) + goal(m, "weekGoal"), "intensityMinutes.");
-                    wt(m, "weeklyModerate", "Week moderate", v -> fmtNum(v, 0), "intensityMinutes.");
-                    wt(m, "weeklyVigorous", "Week vigorous", v -> fmtNum(v, 0), "intensityMinutes.");
-                });
-                h.append("<div class=\"charts\">").append(lineChart("Intensity minutes per 15 min", "min", im, "var(--c-cad)", zone, false, 0, "intensityMinutes.imValuesArray")).append("</div>");
+                Map<String, Object> m = asMap(w.get("intensityMinutes"));
+                Grp wk = new Grp("This week", "Deze week");
+                Double tot = m == null ? null : num(m.get("weeklyTotal")), wg = m == null ? null : num(m.get("weekGoal"));
+                if (tot != null) wk.big(fmtNum(tot, 0) + " min", t("intensity minutes", "intensiteitsminuten") + (wg == null ? "" : " · " + t("goal ", "doel ") + fmtNum(wg, 0)),
+                        "intensityMinutes.weeklyTotal = " + tot, "Wellness");
+                wk.w(m, "weeklyModerate", "Moderate", "Matig", v -> fmtNum(v, 0) + " min", "intensityMinutes.");
+                wk.w(m, "weeklyVigorous", "Vigorous", "Intensief", v -> fmtNum(v, 0) + " min", "intensityMinutes.");
+                h.append("<div class=\"pair\">");
+                groups(wk);
+                h.append("<div class=\"charts\">").append(lineChart("Intensity minutes per 15 min", "min", im, "var(--c-cad)", zone, false, 0, "intensityMinutes.imValuesArray")).append("</div></div>");
             }
 
             h.append("<h3>Everything in the file</h3>");
@@ -1496,30 +1835,34 @@ public class DescribeGarminFile {
             Map<String, Object> d = asMap(at(w, "sleep", "dailySleepDTO"));
             if (d == null || num(d.get("sleepTimeSeconds")) == null) return;
             h.append("<h3>Sleep</h3>");
-            tiles(() -> {
-                Double score = num(at(d, "sleepScores", "overall", "value"));
-                if (score != null) tile(fmtNum(score, 0) + " · " + humanize(str(at(d, "sleepScores", "overall", "qualifierKey"))),
-                        "Sleep score", "sleep.dailySleepDTO.sleepScores.overall", "Wellness");
-                Double s = num(d.get("sleepStartTimestampGMT"));
-                Double e = num(d.get("sleepEndTimestampGMT"));
-                if (s != null && e != null) tile(HM.format(Instant.ofEpochMilli(s.longValue()).atZone(zone)) + " – "
-                        + HM.format(Instant.ofEpochMilli(e.longValue()).atZone(zone)), "Asleep", "sleep.dailySleepDTO.sleepStart/EndTimestampGMT", "Wellness");
-                wt(d, "sleepTimeSeconds", "Total sleep", v -> fmtDur(v), "sleep.dailySleepDTO.");
-                wt(d, "deepSleepSeconds", "Deep", v -> fmtDur(v) + pctOf(v, d), "sleep.dailySleepDTO.");
-                wt(d, "lightSleepSeconds", "Light", v -> fmtDur(v) + pctOf(v, d), "sleep.dailySleepDTO.");
-                wt(d, "remSleepSeconds", "REM", v -> fmtDur(v) + pctOf(v, d), "sleep.dailySleepDTO.");
-                wt(d, "awakeSleepSeconds", "Awake", v -> fmtDur(v), "sleep.dailySleepDTO.");
-                wt(d, "awakeCount", "Times awake", v -> fmtNum(v, 0), "sleep.dailySleepDTO.");
-                wt(d, "avgHeartRate", "Avg sleep HR", v -> fmtNum(v, 0) + " bpm", "sleep.dailySleepDTO.");
-                wt(d, "averageRespirationValue", "Avg respiration", v -> fmtNum(v, 0) + " brpm", "sleep.dailySleepDTO.");
-                wt(d, "avgSleepStress", "Avg sleep stress", v -> fmtNum(v, 0), "sleep.dailySleepDTO.");
-                Map<String, Object> sl = asMap(w.get("sleep"));
-                wt(sl, "avgOvernightHrv", "Overnight HRV", v -> fmtNum(v, 0) + " ms", "sleep.");
-                wt(sl, "bodyBatteryChange", "Body battery gained", v -> "+" + fmtNum(v, 0), "sleep.");
-                wt(sl, "restlessMomentsCount", "Restless moments", v -> fmtNum(v, 0), "sleep.");
-                Double need = num(at(d, "sleepNeed", "actual"));
-                if (need != null) tile(fmtDur(need * 60), "Sleep need", "sleep.dailySleepDTO.sleepNeed.actual (minutes)", "Wellness");
-            });
+            Grp sc = new Grp("Sleep score", "Slaapscore");
+            Double score = num(at(d, "sleepScores", "overall", "value"));
+            if (score != null) sc.big(fmtNum(score, 0), words(str(at(d, "sleepScores", "overall", "qualifierKey"))), "sleep.dailySleepDTO.sleepScores.overall", "Wellness");
+            Double need = num(at(d, "sleepNeed", "actual"));
+            if (need != null) sc.row("Sleep need", "Slaapbehoefte", esc(fmtDur(need * 60)), "sleep.dailySleepDTO.sleepNeed.actual (minutes)", "Wellness");
+            Map<String, Object> sl = asMap(w.get("sleep"));
+            sc.w(sl, "bodyBatteryChange", "Body Battery gained", "Body Battery gewonnen", v -> "+" + fmtNum(v, 0), "sleep.");
+
+            Grp ph = new Grp("Asleep", "Geslapen");
+            Double total = num(d.get("sleepTimeSeconds"));
+            Double s0 = num(d.get("sleepStartTimestampGMT")), e0 = num(d.get("sleepEndTimestampGMT"));
+            if (total != null) ph.big(fmtDur(total), s0 != null && e0 != null ? HM.format(Instant.ofEpochMilli(s0.longValue()).atZone(zone)) + " – "
+                    + HM.format(Instant.ofEpochMilli(e0.longValue()).atZone(zone)) : "", "sleep.dailySleepDTO.sleepTimeSeconds", "Wellness");
+            ph.w(d, "deepSleepSeconds", "Deep", "Diep", v -> fmtDur(v) + pctOf(v, d), "sleep.dailySleepDTO.");
+            ph.w(d, "lightSleepSeconds", "Light", "Licht", v -> fmtDur(v) + pctOf(v, d), "sleep.dailySleepDTO.");
+            ph.w(d, "remSleepSeconds", "REM", "REM", v -> fmtDur(v) + pctOf(v, d), "sleep.dailySleepDTO.");
+            ph.w(d, "awakeSleepSeconds", "Awake", "Wakker", v -> fmtDur(v), "sleep.dailySleepDTO.");
+            ph.w(d, "awakeCount", "Times awake", "Keren wakker", v -> fmtNum(v, 0), "sleep.dailySleepDTO.");
+            ph.w(sl, "restlessMomentsCount", "Restless moments", "Onrustige momenten", v -> fmtNum(v, 0), "sleep.");
+
+            Grp bd = new Grp("Body during sleep", "Lichaam tijdens de slaap");
+            Double avgHr = num(d.get("avgHeartRate"));
+            if (avgHr != null) bd.big(fmtNum(avgHr, 0) + " bpm", t("average heart rate", "gemiddelde hartslag"), "sleep.dailySleepDTO.avgHeartRate", "Wellness");
+            // Overnight HRV is the heart-rate variability section's headline, right below.
+            if (num(at(w, "hrv", "hrvSummary", "lastNightAvg")) == null) bd.w(sl, "avgOvernightHrv", "HRV", "HRV", v -> fmtNum(v, 0) + " ms", "sleep.");
+            bd.w(d, "averageRespirationValue", "Breathing", "Ademhaling", v -> fmtNum(v, 0) + " brpm", "sleep.dailySleepDTO.");
+            bd.w(d, "avgSleepStress", "Stress", "Stress", v -> fmtNum(v, 0), "sleep.dailySleepDTO.");
+            groups(sc, ph, bd);
             Map<String, Object> scores = asMap(d.get("sleepScores"));
             if (scores != null) {
                 h.append("<div class=\"chips\">");
@@ -1548,7 +1891,8 @@ public class DescribeGarminFile {
             List<Object> sb = asList(at(w, "sleep", "sleepBodyBattery"));
             if (sb != null) for (Object o : sb) sbb.add(numOr(at(o, "startGMT"), 0), num(at(o, "value")));
             if (!sleepHr.isEmpty() || !hrvS.isEmpty() || !sbb.isEmpty()) {
-                h.append("<div class=\"charts\">");
+                int nc = (sleepHr.isEmpty() ? 0 : 1) + (hrvS.isEmpty() ? 0 : 1) + (sbb.isEmpty() ? 0 : 1);
+                h.append(nc == 3 ? "<div class=\"charts c3\">" : "<div class=\"charts\">");
                 if (!sleepHr.isEmpty()) h.append(lineChart("Heart rate during sleep", "bpm", sleepHr, "var(--c-hr)", zone, false, 0, "sleep.sleepHeartRate"));
                 if (!hrvS.isEmpty()) h.append(lineChart("HRV during sleep", "ms", hrvS, "var(--c-resp)", zone, false, 0, "sleep.hrvData"));
                 if (!sbb.isEmpty()) h.append(lineChart("Body battery during sleep", "level", sbb, "var(--c-bb)", zone, false, 0, "sleep.sleepBodyBattery"));
@@ -1636,16 +1980,17 @@ public class DescribeGarminFile {
             Map<String, Object> hs = asMap(at(w, "hrv", "hrvSummary"));
             if (hs == null) return;
             h.append("<h3>Heart-rate variability</h3>");
-            tiles(() -> {
-                wt(hs, "lastNightAvg", "Last night avg", v -> fmtNum(v, 0) + " ms", "hrv.hrvSummary.");
-                wt(hs, "lastNight5MinHigh", "Highest 5-min", v -> fmtNum(v, 0) + " ms", "hrv.hrvSummary.");
-                wt(hs, "weeklyAvg", "7-day avg", v -> fmtNum(v, 0) + " ms", "hrv.hrvSummary.");
-                Double lo = num(at(hs, "baseline", "balancedLow"));
-                Double hi = num(at(hs, "baseline", "balancedUpper"));
-                if (lo != null && hi != null) tile(fmtNum(lo, 0) + "–" + fmtNum(hi, 0) + " ms", "Balanced range", "hrv.hrvSummary.baseline", "Wellness");
-                String st = str(hs.get("status"));
-                if (!st.isEmpty()) tile(humanize(st), "Status", "hrv.hrvSummary.status · " + str(hs.get("feedbackPhrase")), "Wellness");
-            });
+            // The card and its chart side by side.
+            h.append("<div class=\"pair\">");
+            Grp g = new Grp("Last night", "Afgelopen nacht");
+            Double last = num(hs.get("lastNightAvg"));
+            String st = str(hs.get("status"));
+            if (last != null) g.big(fmtNum(last, 0) + " ms", st.isEmpty() ? t("average", "gemiddeld") : words(st), "hrv.hrvSummary.lastNightAvg · " + str(hs.get("feedbackPhrase")), "Wellness");
+            g.w(hs, "lastNight5MinHigh", "Highest 5 min", "Hoogste 5 min", v -> fmtNum(v, 0) + " ms", "hrv.hrvSummary.");
+            g.w(hs, "weeklyAvg", "7-day avg", "Gem. 7 dagen", v -> fmtNum(v, 0) + " ms", "hrv.hrvSummary.");
+            Double lo = num(at(hs, "baseline", "balancedLow")), hi = num(at(hs, "baseline", "balancedUpper"));
+            if (lo != null && hi != null) g.row("Normal range", "Normaal bereik", fmtNum(lo, 0) + " – " + fmtNum(hi, 0) + " ms", "hrv.hrvSummary.baseline", "Wellness");
+            groups(g);
             Series r = new Series();
             List<Object> rs = asList(at(w, "hrv", "hrvReadings"));
             if (rs != null) {
@@ -1655,6 +2000,7 @@ public class DescribeGarminFile {
                 }
             }
             if (!r.isEmpty()) h.append("<div class=\"charts\">").append(lineChart("HRV readings (5-min)", "ms", r, "var(--c-resp)", zone, false, 0, "hrv.hrvReadings")).append("</div>");
+            h.append("</div>");
         }
 
         void readiness(Map<String, Object> w) {
@@ -1704,48 +2050,53 @@ public class DescribeGarminFile {
                         .append(". The file was downloaded with an older DownloadGarminFiles that asked Garmin for the <i>latest</i> VO₂ max ")
                         .append("instead of the value on this date, so it is ignored here. Run DownloadGarminFiles again for this period to replace it.</p>");
             }
-            tiles(() -> {
-                for (Vo2Entry v : vo2Entries) {
-                    if (v.stale) continue;
-                    tile(fmtNum(v.value, 1), "VO₂ max " + (v.sport.equals("generic") ? "running" : v.sport) + " <small>(" + t("measured this day", "gemeten op deze dag") + ")</small>",
-                            "vo2max." + v.sport + ".vo2MaxPreciseValue, calendarDate " + v.date, "Wellness");
+            Grp vo = new Grp("VO₂ max", "VO₂ max");
+            for (Vo2Entry v : vo2Entries) {
+                if (v.stale) continue;
+                String sp = v.sport.equals("generic") ? t("running", "hardlopen") : v.sport.equals("cycling") ? t("cycling", "fietsen") : esc(v.sport);
+                if (vo.big == null) vo.big(fmtNum(v.value, 1), sp + " · " + t("measured this day", "gemeten op deze dag"), "vo2max." + v.sport + ".vo2MaxPreciseValue, calendarDate " + v.date, "Wellness");
+                else vo.row(v.sport.equals("cycling") ? "Cycling" : v.sport, v.sport.equals("cycling") ? "Fietsen" : v.sport, fmtNum(v.value, 1), "vo2max." + v.sport + ".vo2MaxPreciseValue", "Wellness");
+            }
+            Map<String, Object> vo2 = asMap(at(ts, "mostRecentVO2Max"));
+            if (vo2 != null) {
+                for (String k : List.of("generic", "cycling")) {
+                    Double v = num(at(vo2, k, "vo2MaxPreciseValue"));
+                    String when = str(at(vo2, k, "calendarDate"));
+                    boolean shown = vo2Entries.stream().anyMatch(x -> !x.stale() && x.sport().equals(k) && x.date().equals(when));
+                    if (v == null || shown) continue;
+                    String en = k.equals("generic") ? "Running" : "Cycling", nl = k.equals("generic") ? "Hardlopen" : "Fietsen";
+                    if (vo.big == null) vo.big(fmtNum(v, 1), t(en.toLowerCase(Locale.ROOT), nl.toLowerCase(Locale.ROOT)) + " · " + esc(when), "trainingStatus.mostRecentVO2Max." + k, "Wellness");
+                    else vo.row(en, nl, fmtNum(v, 1) + " <small>" + esc(when) + "</small>", "trainingStatus.mostRecentVO2Max." + k, "Wellness");
                 }
-                Map<String, Object> vo2 = asMap(at(ts, "mostRecentVO2Max"));
-                if (vo2 != null) {
-                    for (String k : List.of("generic", "cycling")) {
-                        Double v = num(at(vo2, k, "vo2MaxPreciseValue"));
-                        String when = str(at(vo2, k, "calendarDate"));
-                        boolean shown = vo2Entries.stream().anyMatch(e -> !e.stale() && e.sport().equals(k) && e.date().equals(when));
-                        if (v != null && !shown) tile(fmtNum(v, 1), "VO₂ max " + (k.equals("generic") ? "running" : k) + " <small>(" + esc(str(at(vo2, k, "calendarDate"))) + ")</small>",
-                                "trainingStatus.mostRecentVO2Max." + k, "Wellness");
-                    }
+            }
+            Grp tsg = new Grp("Training status", "Trainingsstatus");
+            Map<String, Object> latest = firstValue(asMap(at(ts, "mostRecentTrainingStatus", "latestTrainingStatusData")));
+            if (latest != null) {
+                String p = str(latest.get("trainingStatusFeedbackPhrase"));
+                if (!p.isEmpty()) tsg.big(words(p), "", "trainingStatus.mostRecentTrainingStatus…trainingStatusFeedbackPhrase", "Wellness");
+                Map<String, Object> acute = asMap(latest.get("acuteTrainingLoadDTO"));
+                if (acute != null) {
+                    Double al = num(acute.get("dailyTrainingLoadAcute"));
+                    if (al != null) tsg.row("Acute load", "Acute belasting", fmtNum(al, 0) + " <small>" + fmtNum(numOr(acute.get("minTrainingLoadChronic"), 0), 0) + "–"
+                            + fmtNum(numOr(acute.get("maxTrainingLoadChronic"), 0), 0) + "</small>", "acuteTrainingLoadDTO.dailyTrainingLoadAcute (optimal range)", "Wellness");
+                    Double ratio = num(acute.get("dailyAcuteChronicWorkloadRatio"));
+                    if (ratio != null) tsg.row("Acute:chronic", "Acuut:chronisch", fmtNum(ratio, 1) + " <small>" + words(str(acute.get("acwrStatus"))) + "</small>",
+                            "acuteTrainingLoadDTO.dailyAcuteChronicWorkloadRatio", "Wellness");
                 }
-                Map<String, Object> latest = firstValue(asMap(at(ts, "mostRecentTrainingStatus", "latestTrainingStatusData")));
-                if (latest != null) {
-                    String p = str(latest.get("trainingStatusFeedbackPhrase"));
-                    if (!p.isEmpty()) tile(humanize(p), "Training status", "trainingStatus.mostRecentTrainingStatus…trainingStatusFeedbackPhrase", "Wellness");
-                    Map<String, Object> acute = asMap(latest.get("acuteTrainingLoadDTO"));
-                    if (acute != null) {
-                        Double al = num(acute.get("dailyTrainingLoadAcute"));
-                        if (al != null) tile(fmtNum(al, 0) + " <small>(" + fmtNum(numOr(acute.get("minTrainingLoadChronic"), 0), 0) + "–"
-                                + fmtNum(numOr(acute.get("maxTrainingLoadChronic"), 0), 0) + ")</small>", "Acute load", "acuteTrainingLoadDTO.dailyTrainingLoadAcute (optimal range)", "Wellness");
-                        Double ratio = num(acute.get("dailyAcuteChronicWorkloadRatio"));
-                        if (ratio != null) tile(fmtNum(ratio, 1) + " · " + humanize(str(acute.get("acwrStatus"))), "Acute:chronic ratio", "acuteTrainingLoadDTO.dailyAcuteChronicWorkloadRatio", "Wellness");
-                    }
-                }
-                Map<String, Object> bal = firstValue(asMap(at(ts, "mostRecentTrainingLoadBalance", "metricsTrainingLoadBalanceDTOMap")));
-                if (bal != null) {
-                    String p = str(bal.get("trainingBalanceFeedbackPhrase"));
-                    if (!p.isEmpty()) tile(humanize(p), "Load focus", "metricsTrainingLoadBalanceDTOMap.trainingBalanceFeedbackPhrase", "Wellness");
-                }
-                if (es != null && num(es.get("overallScore")) != null) {
-                    tile(fmtNum(num(es.get("overallScore")), 0) + " · " + enduranceClass(es), "Endurance score", "enduranceScore.overallScore", "Wellness");
-                }
-                if (hs != null && num(hs.get("overallScore")) != null) {
-                    tile(fmtNum(num(hs.get("overallScore")), 0) + " <small>(strength " + fmtNum(numOr(hs.get("strengthScore"), 0), 0)
-                            + ", endurance " + fmtNum(numOr(hs.get("enduranceScore"), 0), 0) + ")</small>", "Hill score", "hillScore", "Wellness");
-                }
-            });
+            }
+            Map<String, Object> bal0 = firstValue(asMap(at(ts, "mostRecentTrainingLoadBalance", "metricsTrainingLoadBalanceDTOMap")));
+            if (bal0 != null) {
+                String p = str(bal0.get("trainingBalanceFeedbackPhrase"));
+                if (!p.isEmpty()) tsg.row("Focus", "Focus", words(p), "metricsTrainingLoadBalanceDTOMap.trainingBalanceFeedbackPhrase", "Wellness");
+            }
+            Grp sc = new Grp("Scores", "Scores");
+            if (es != null && num(es.get("overallScore")) != null)
+                sc.row("Endurance", "Uithouding", fmtNum(num(es.get("overallScore")), 0) + " <small>" + words(enduranceClass(es)) + "</small>", "enduranceScore.overallScore", "Wellness");
+            if (hs != null && num(hs.get("overallScore")) != null)
+                sc.row("Hills", "Heuvels", fmtNum(num(hs.get("overallScore")), 0), "hillScore.overallScore", "Wellness",
+                        t("strength " + fmtNum(numOr(hs.get("strengthScore"), 0), 0) + " · endurance " + fmtNum(numOr(hs.get("enduranceScore"), 0), 0),
+                                "kracht " + fmtNum(numOr(hs.get("strengthScore"), 0), 0) + " · uithouding " + fmtNum(numOr(hs.get("enduranceScore"), 0), 0)));
+            groups(vo, tsg, sc);
             Map<String, Object> bal = firstValue(asMap(at(ts, "mostRecentTrainingLoadBalance", "metricsTrainingLoadBalanceDTOMap")));
             if (bal != null && num(bal.get("monthlyLoadAerobicLow")) != null) {
                 h.append("<p class=\"muted\">").append(t("4-week load focus " + chip("Wellness") + " (bar = your load, band = Garmin target):",
@@ -3991,6 +4342,36 @@ public class DescribeGarminFile {
             .refresh-msg{margin:0 0 12px}.refresh-msg code{font-size:12px;user-select:all}.refresh-msg pre{margin:6px 0 0;font-size:12px;white-space:pre-wrap;max-height:9em;overflow:auto;opacity:.8}
             .site-nav{margin:0 0 14px;padding-bottom:10px;border-bottom:1px solid var(--line);--site-active-fg:var(--accent)}
             .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin:8px 0 6px}
+            .grps{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(230px,100%),1fr));gap:12px;margin:8px 0 14px;align-items:start}
+            .grp{border:1px solid var(--line);border-radius:12px;padding:11px 14px 9px;background:var(--card)}
+            .grp h4{margin:0 0 4px;font-size:12.5px;font-weight:600;color:var(--muted)}
+            .grp .big{font-size:23px;font-weight:650;line-height:1.15;font-variant-numeric:tabular-nums;cursor:help}
+            .grp .big small{font-size:12.5px;font-weight:500;color:var(--muted)}
+            .grp .cap{font-size:12.5px;color:var(--muted);margin:2px 0 0}
+            .grp dl{margin:8px 0 0;padding-top:6px;border-top:1px solid var(--line)}
+            .grp dl>div{display:grid;grid-template-columns:1fr auto;column-gap:10px;padding:2px 0;font-size:14px;cursor:help}
+            .grp dt{color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+            .grp dd{margin:0;text-align:right;font-variant-numeric:tabular-nums;font-weight:550;white-space:nowrap}
+            .grp dd small{font-weight:400;color:var(--muted);margin-left:4px;font-size:12px}
+            .grp h4 .srcs{float:right;display:none}.grp h4 .srcs .src{font-size:9px;padding:0 4px;margin-left:3px}
+            body.report.show-src .grp h4 .srcs{display:inline}
+            header.dayhead{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:12px 24px}
+            header.dayhead .grps{display:flex;flex-wrap:wrap;gap:12px;margin:0}header.dayhead .grp{width:270px}
+            .pair{display:grid;grid-template-columns:minmax(230px,300px) 1fr;gap:12px;align-items:stretch;margin:8px 0 14px}
+            .pair>.grps{display:block;margin:0}.pair>.grps>.grp{height:100%;box-sizing:border-box}.pair>.charts{display:block;margin:0}
+            @media (max-width:760px){.pair{grid-template-columns:1fr}header.dayhead .grp{width:100%}header.dayhead .grps{width:100%}}
+            details.tech{margin:18px 0 4px;border-top:1px solid var(--line);padding-top:10px}
+            details.tech>summary{cursor:pointer;color:var(--muted);font-size:14px;font-weight:600}
+            details.tech[open]>summary{margin-bottom:6px}
+            .grp dl.only{border-top:0;padding-top:0;margin-top:2px}
+            .grp small.msg{grid-column:1/-1;font-size:12px;color:var(--muted);margin:-1px 0 2px}
+            .grp i.fit{font-style:normal;font-size:9px;font-weight:600;color:#7c3aed;border:1px solid #c4b5fd;border-radius:3px;padding:0 3px;margin-left:5px;vertical-align:1px}
+            body.report:not(.show-src) .grp i.fit{display:none}
+            .day-foot{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin:2px 0 10px;font-size:14px}
+            .day-big{color:var(--accent);text-decoration:none;padding:2px 0}.day-big[hidden]{display:none}
+            .day-big:hover{text-decoration:underline}.day-big.next{margin-left:auto;text-align:right}
+            .day-big small{color:var(--muted);margin-left:6px}.day-big.next small{margin:0 6px 0 0}
+            .grp i.fit{font-style:normal;font-size:9.5px;font-weight:700;color:#fff;background:#7c3aed;border-radius:4px;padding:1px 4px;margin-left:5px;vertical-align:1px}
             .tiles.sports small.subs{display:none}.tiles.sports.open small.subs{display:block}
             .subtoggle{display:inline-block;margin:0 0 10px;font-size:13px;color:var(--muted);text-decoration:none}.subtoggle:hover{color:var(--accent)}
             .tile{border:1px solid var(--line);border-radius:10px;padding:10px 12px;cursor:help}
@@ -4073,6 +4454,7 @@ public class DescribeGarminFile {
             .det{padding:0 0 10px}
             .charts{display:grid;grid-template-columns:repeat(auto-fill,minmax(440px,1fr));gap:12px}
             @media (max-width:560px){.charts{grid-template-columns:1fr}}
+            @media (min-width:900px){.charts.c3{grid-template-columns:repeat(3,minmax(0,1fr))}.grps.n2{grid-template-columns:repeat(2,minmax(0,1fr))}.grps.n3{grid-template-columns:repeat(3,minmax(0,1fr))}.grps.n2,.grps.n3{align-items:stretch}}
             .chart{margin:0;border:1px solid var(--line);border-radius:10px;padding:8px 10px 4px;position:relative}
             .chart.wide{grid-column:1/-1;margin-top:10px}
             figcaption{font-size:13.5px;font-weight:600;display:flex;flex-wrap:wrap;gap:6px;align-items:baseline}
@@ -4394,9 +4776,14 @@ public class DescribeGarminFile {
               d.addEventListener('toggle',function(){sync();try{localStorage.setItem(K,d.open?'1':'0')}catch(e){}})})();
             (function(){var d=window.GARMIN_DAYS;if(!d)return;
               var i=d.findIndex(function(h){return h.slice(-22,-12)===THIS_DAY;});if(i<0)return;
-              function set(id,j,label){var a=document.getElementById(id);if(j<0||j>=d.length)return null;
-                a.href=DAY_BASE+d[j];a.textContent=label(d[j].slice(-22,-12));a.hidden=false;return a;}
-              var p=set('prevDay',i-1,function(x){return '‹ '+x;}),n=set('nextDay',i+1,function(x){return x+' ›';});
+              var nl=document.documentElement.lang==='nl';
+              // "di 23 dec", "Tue 23 Dec": the weekday helps more than the bare date.
+              function nice(x,long){var t=new Date(x+'T12:00:00');try{return t.toLocaleDateString(nl?'nl-BE':'en-GB',long?{weekday:'long',day:'numeric',month:'long',year:'numeric'}:{weekday:'short',day:'numeric',month:'short'}).replace(/\\./g,'');}catch(e){return x}}
+              function set(id,j,label){var a=document.getElementById(id);if(!a||j<0||j>=d.length)return null;
+                a.href=DAY_BASE+d[j];a.innerHTML=label(d[j].slice(-22,-12));a.hidden=false;return a;}
+              var p=set('prevDay',i-1,function(x){return '‹ '+nice(x);}),n=set('nextDay',i+1,function(x){return nice(x)+' ›';});
+              set('prevDay2',i-1,function(x){return '‹ '+nice(x,true)+'<small>'+(nl?'vorige dag':'previous day')+'</small>';});
+              set('nextDay2',i+1,function(x){return '<small>'+(nl?'volgende dag':'next day')+'</small>'+nice(x,true)+' ›';});
               document.addEventListener('keydown',function(e){
                 if(e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||/INPUT|SELECT|TEXTAREA/.test(e.target.tagName))return;
                 if(e.key==='ArrowLeft'&&p)location.href=p.href;else if(e.key==='ArrowRight'&&n)location.href=n.href;});})();
